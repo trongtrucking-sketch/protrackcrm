@@ -213,48 +213,7 @@
           </button>
         </form>
 
-        <!-- Fixed Demo Accounts Login Section (Strict DB-locked roles) -->
-        <div class="mt-6 pt-5 border-t border-slate-200">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
-              <i class="fa-solid fa-key text-amber-500 mr-1"></i>Tài khoản mẫu kiểm thử (Vai trò khóa cứng trên hệ thống)
-            </span>
-          </div>
-          <p class="text-[11px] text-slate-500 mb-2.5">Mật khẩu chung tài khoản mẫu: <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono font-bold text-slate-700">123456</code> (hoặc nhấn để đăng nhập trực tiếp)</p>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="quickDemoLogin('admin')" class="p-2.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 text-left transition group">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-purple-800">Admin Ứng dụng</span>
-                <i class="fa-solid fa-crown text-purple-600 text-xs"></i>
-              </div>
-              <span class="text-[11px] text-purple-600 block truncate mt-0.5">admin@protrack.vn</span>
-            </button>
-
-            <button type="button" onclick="quickDemoLogin('creator')" class="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-left transition group">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-emerald-800">QL Khách hàng (AM)</span>
-                <i class="fa-solid fa-file-circle-plus text-emerald-600 text-xs"></i>
-              </div>
-              <span class="text-[11px] text-emerald-600 block truncate mt-0.5">am@protrack.vn</span>
-            </button>
-
-            <button type="button" onclick="quickDemoLogin('editor')" class="p-2.5 rounded-xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-left transition group">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-amber-800">QL Dự án (PM)</span>
-                <i class="fa-solid fa-diagram-project text-amber-600 text-xs"></i>
-              </div>
-              <span class="text-[11px] text-amber-600 block truncate mt-0.5">pm@protrack.vn</span>
-            </button>
-
-            <button type="button" onclick="quickDemoLogin('viewer')" class="p-2.5 rounded-xl border border-sky-200 bg-sky-50/70 hover:bg-sky-100 text-left transition group">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-sky-800">Người xem (Viewer)</span>
-                <i class="fa-solid fa-eye text-sky-600 text-xs"></i>
-              </div>
-              <span class="text-[11px] text-sky-600 block truncate mt-0.5">viewer@protrack.vn</span>
-            </button>
-          </div>
-        </div>
+        
       </div>
     </div>
   </div>
@@ -1197,10 +1156,25 @@
 
   <!-- ==================== APPLICATION SCRIPT (FIREBASE AUTH + FIRESTORE REALTIME + RBAC) ==================== -->
   <script type="module">
-    const initializeApp = null, getAuth = null, signInAnonymously = null, signInWithCustomToken = null,
-      signInWithEmailAndPassword = null, createUserWithEmailAndPassword = null, signOut = null,
-      getFirestore = null, doc = null, setDoc = null, getDoc = null, getDocs = null, deleteDoc = null,
-      collection = null, onSnapshot = null;
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      getDoc,
+      getDocs,
+      deleteDoc,
+      collection,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // =========================================================================
     // 1. FIREBASE INITIALIZATION & ENVIRONMENT CONFIG
@@ -1211,8 +1185,15 @@
     let firebaseReady = false;
 
     try {
-      if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-        const firebaseConfig = JSON.parse(__firebase_config);
+      {
+        const firebaseConfig = {
+          apiKey: "AIzaSyC1w7TdwUBJpGU_kqIUcRUMjW9mrOt4LR8",
+          authDomain: "protrackcrm.firebaseapp.com",
+          projectId: "protrackcrm",
+          storageBucket: "protrackcrm.firebasestorage.app",
+          messagingSenderId: "439219020678",
+          appId: "1:439219020678:web:bb044f7fb20700db0c4207"
+        };
         const app = initializeApp(firebaseConfig);
         db = getFirestore(app);
         auth = getAuth(app);
@@ -1705,7 +1686,7 @@
     // =========================================================================
     async function ensureFirebaseAuthSession() {
       if (!firebaseReady || !auth) return null;
-      if (auth.currentUser) return auth.currentUser;
+      return auth.currentUser;
       try {
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           const cred = await signInWithCustomToken(auth, __initial_auth_token);
@@ -1727,6 +1708,7 @@
     }
 
     async function seedDatabaseIfEmpty() {
+      return; // không nạp dữ liệu mẫu/tài khoản mẫu vào database thật
       if (!firebaseReady || !db || !auth.currentUser) return;
       try {
         const custSnap = await getDocs(pubCol('crm_customers'));
@@ -1872,7 +1854,8 @@
             if (fbErr.code === 'auth/email-already-in-use' && authMode === 'register') {
               throw new Error('Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.');
             }
-            await ensureFirebaseAuthSession();
+            const msgs = {'auth/user-not-found':'Email chưa đăng ký. Hãy chuyển sang tab Đăng ký.','auth/weak-password':'Mật khẩu quá yếu (tối thiểu 6 ký tự).','auth/invalid-email':'Email không hợp lệ.','auth/too-many-requests':'Thử quá nhiều lần. Vui lòng đợi ít phút.','auth/unauthorized-domain':'Tên miền này chưa được thêm vào Authorized domains trong Firebase.','auth/operation-not-allowed':'Chưa bật đăng nhập Email/Password trong Firebase.'};
+            throw new Error(msgs[fbErr.code] || ('Đăng nhập thất bại (' + (fbErr.code || fbErr.message) + ').'));
           }
         }
 
@@ -1939,6 +1922,7 @@
 
     // Quick Demo Login using fixed DB-locked accounts (no client-side role spoofing)
     window.quickDemoLogin = async function(roleKey) {
+      return;
       const demoMap = {
         admin: { email: 'admin@protrack.vn', name: 'Quản Trị Viên Hệ Thống', role: 'admin', locked: false },
         creator: { email: 'am@protrack.vn', name: 'Trần Minh Quân (QL Khách hàng)', role: 'creator', locked: false },
