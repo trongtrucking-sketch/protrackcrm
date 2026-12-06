@@ -1736,10 +1736,8 @@
 
       unsubscribers.push(
         onSnapshot(pubCol('crm_staff'), (snap) => {
-          if (!snap.empty) {
-            appState.staff = snap.docs.map(d => d.data()).sort((a, b) => a.id.localeCompare(b.id));
-            refreshAllViews();
-          }
+          appState.staff = snap.docs.map(d => d.data()).sort((a, b) => a.id.localeCompare(b.id));
+          refreshAllViews();
         }, handleErr)
       );
 
