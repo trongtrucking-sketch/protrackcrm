@@ -2623,6 +2623,526 @@
       openModal('confirm-modal');
     };
 
+    // =========================================================================
+    // 12B. PHẦN BỔ SUNG: DASHBOARD, KHÁCH HÀNG, DỰ ÁN, NHÂN SỰ (RENDER + CRUD)
+    // =========================================================================
+    function escapeHtmlText(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function fmtDateVN(d) {
+      if (!d) return '—';
+      const p = String(d).split('-');
+      return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d;
+    }
+    function todayStr() {
+      const n = new Date();
+      return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+    }
+    function projProfit(p) { return (Number(p.revenue) || 0) - (Number(p.cost) || 0); }
+    function projMargin(p) { const r = Number(p.revenue) || 0; return r > 0 ? (projProfit(p) / r) * 100 : 0; }
+    function marginBadge(m, profit) {
+      const cls = profit < 0 ? 'bg-rose-100 text-rose-700' : m < 10 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700';
+      return `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${cls}">${m.toFixed(1)}%</span>`;
+    }
+    function profitColor(v) { return v < 0 ? 'text-rose-600' : 'text-emerald-600'; }
+    function progressBarHtml(p) {
+      const pr = Math.max(0, Math.min(100, Number(p.progress) || 0));
+      return `<div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full rounded-full ${getProgressBarColor(pr, p.status)}" style="width:${pr}%"></div></div>`;
+    }
+
+    // ---- Lưu / xóa bản ghi (Firestore hoặc bộ nhớ cục bộ) ----
+    const COLLECTION_BY_KEY = { customers: 'crm_customers', projects: 'crm_projects', staff: 'crm_staff' };
+
+    async function saveRecord(key, obj) {
+      if (firebaseReady && db && auth.currentUser) {
+        await setDoc(pubDoc(COLLECTION_BY_KEY[key], obj.id), obj);
+      } else {
+        const list = appState[key];
+        const i = list.findIndex(x => x.id === obj.id);
+        if (i >= 0) list[i] = obj; else list.push(obj);
+        persistLocalState();
+        refreshAllViews();
+      }
+    }
+    async function removeRecord(key, id) {
+      if (firebaseReady && db && auth.currentUser) {
+        await deleteDoc(pubDoc(COLLECTION_BY_KEY[key], id));
+      } else {
+        appState[key] = appState[key].filter(x => x.id !== id);
+        persistLocalState();
+        refreshAllViews();
+      }
+    }
+    function reportWriteError(err) {
+      console.error(err);
+      const denied = err && (err.code === 'permission-denied' || /permission/i.test(err.message || ''));
+      showToast(denied ? 'Máy chủ từ chối thao tác: tài khoản của bạn không đủ quyền.' : 'Không lưu được dữ liệu. Vui lòng thử lại.', 'error');
+    }
+    function readId(inputId) {
+      return document.getElementById(inputId).value.trim().toUpperCase();
+    }
+    function validId(id) { return /^[A-Z0-9][A-Z0-9_-]{0,39}$/.test(id); }
+
+    // ---- DASHBOARD ----
+    function projectAlerts(p) {
+      const alerts = [];
+      const today = todayStr();
+      const done = p.status === 'Hoàn thành';
+      if (!done && p.endDate && p.endDate < today) alerts.push({ t: 'Quá hạn', c: 'bg-rose-100 text-rose-700' });
+      if (p.status === 'Tạm dừng') alerts.push({ t: 'Tạm dừng', c: 'bg-amber-100 text-amber-700' });
+      if (projProfit(p) < 0) alerts.push({ t: 'Đang lỗ', c: 'bg-rose-100 text-rose-700' });
+      else if ((Number(p.revenue) || 0) > 0 && projMargin(p) < 10) alerts.push({ t: 'Biên LN thấp (<10%)', c: 'bg-amber-100 text-amber-700' });
+      if (!done && p.endDate && p.endDate >= today) {
+        const days = (new Date(p.endDate) - new Date(today)) / 86400000;
+        if (days <= 14 && (Number(p.progress) || 0) < 80) alerts.push({ t: 'Sắp đến hạn', c: 'bg-amber-100 text-amber-700' });
+      }
+      return alerts;
+    }
+
+    window.renderDashboard = function() {
+      const P = appState.projects;
+      const rev = P.reduce((s, p) => s + (Number(p.revenue) || 0), 0);
+      const cost = P.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+      const profit = rev - cost;
+      const running = P.filter(p => p.status === 'Đang triển khai').length;
+      const finished = P.filter(p => p.status === 'Hoàn thành').length;
+      const avg = P.length ? Math.round(P.reduce((s, p) => s + (Number(p.progress) || 0), 0) / P.length) : 0;
+      const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+
+      setText('kpi-customers', appState.customers.length);
+      setText('kpi-staff-count', appState.staff.length);
+      setText('kpi-projects', P.length);
+      setText('kpi-projects-breakdown', `${running} chạy · ${finished} xong`);
+      setText('kpi-avg-progress', avg + '%');
+      setText('kpi-revenue', formatShortCurrency(rev));
+      setText('kpi-cost', formatShortCurrency(cost));
+      setText('kpi-cost-ratio', (rev > 0 ? (cost / rev) * 100 : 0).toFixed(1) + '%');
+      setText('kpi-profit', formatShortCurrency(profit));
+      setText('kpi-margin', (rev > 0 ? (profit / rev) * 100 : 0).toFixed(1) + '%');
+      ['kpi-revenue', 'kpi-cost', 'kpi-profit'].forEach((id, i) => {
+        const el = document.getElementById(id); if (el) el.title = formatCurrency([rev, cost, profit][i]);
+      });
+      const profitEl = document.getElementById('kpi-profit');
+      if (profitEl) { profitEl.classList.toggle('text-rose-600', profit < 0); }
+
+      // Biểu đồ tài chính
+      const groupBy = (document.getElementById('chart-group-by') || {}).value || 'customer';
+      let labels = [], revs = [], costs = [], profs = [];
+      if (groupBy === 'project') {
+        P.forEach(p => { labels.push(p.id); revs.push(p.revenue || 0); costs.push(p.cost || 0); profs.push(projProfit(p)); });
+      } else {
+        appState.customers.forEach(c => {
+          const ps = P.filter(p => p.customerId === c.id);
+          if (!ps.length) return;
+          labels.push(c.id);
+          revs.push(ps.reduce((s, p) => s + (p.revenue || 0), 0));
+          costs.push(ps.reduce((s, p) => s + (p.cost || 0), 0));
+          profs.push(ps.reduce((s, p) => s + projProfit(p), 0));
+        });
+      }
+      const axisFmt = v => Math.abs(v) >= 1e9 ? (v / 1e9) + ' Tỷ' : Math.abs(v) >= 1e6 ? (v / 1e6) + ' Tr' : v;
+      if (typeof Chart !== 'undefined') {
+        const fc = document.getElementById('financialChart');
+        if (fc) {
+          const ds = [
+            { label: 'Doanh thu', data: revs, backgroundColor: '#6366f1', borderRadius: 4 },
+            { label: 'Chi phí', data: costs, backgroundColor: '#f59e0b', borderRadius: 4 },
+            { label: 'Lợi nhuận', data: profs, backgroundColor: '#10b981', borderRadius: 4 }
+          ];
+          if (financialChartInstance) {
+            financialChartInstance.data.labels = labels;
+            financialChartInstance.data.datasets.forEach((d, i) => { d.data = ds[i].data; });
+            financialChartInstance.update('none');
+          } else {
+            financialChartInstance = new Chart(fc, {
+              type: 'bar',
+              data: { labels, datasets: ds },
+              options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${formatCurrency(c.parsed.y)}` } } },
+                scales: { y: { ticks: { callback: axisFmt } } }
+              }
+            });
+          }
+        }
+        const statuses = ['Chưa bắt đầu', 'Đang triển khai', 'Tạm dừng', 'Hoàn thành'];
+        const colors = ['#94a3b8', '#3b82f6', '#f43f5e', '#10b981'];
+        const counts = statuses.map(s => P.filter(p => p.status === s).length);
+        const sc = document.getElementById('statusChart');
+        if (sc) {
+          if (statusChartInstance) {
+            statusChartInstance.data.datasets[0].data = counts;
+            statusChartInstance.update('none');
+          } else {
+            statusChartInstance = new Chart(sc, {
+              type: 'doughnut',
+              data: { labels: statuses, datasets: [{ data: counts, backgroundColor: colors, borderWidth: 0 }] },
+              options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { display: false } } }
+            });
+          }
+        }
+        const legend = document.getElementById('status-legend');
+        if (legend) {
+          legend.innerHTML = statuses.map((s, i) => `
+            <div class="flex items-center justify-between text-xs py-1">
+              <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${colors[i]}"></span>${s}</span>
+              <span class="font-semibold text-slate-700">${counts[i]}${P.length ? ` (${Math.round(counts[i] / P.length * 100)}%)` : ''}</span>
+            </div>`).join('');
+        }
+      }
+
+      // Bảng cảnh báo
+      const body = document.getElementById('dashboard-alerts-body');
+      if (body) {
+        const rows = P.map(p => ({ p, a: projectAlerts(p) })).filter(x => x.a.length).sort((x, y) => y.a.length - x.a.length).slice(0, 10);
+        body.innerHTML = rows.length ? rows.map(({ p, a }) => `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-3 px-4"><button onclick="openProjectMindmapWorkspace('${escapeHtmlText(p.id)}')" class="text-left"><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(p.id)}</span><span class="block text-sm font-semibold text-slate-800">${escapeHtmlText(p.name)}</span></button></td>
+            <td class="py-3 px-4 text-sm text-slate-600">${escapeHtmlText(getCustomerName(p.customerId))}</td>
+            <td class="py-3 px-4 text-sm text-slate-600">${escapeHtmlText(getStaffName(p.staffId))}</td>
+            <td class="py-3 px-4 min-w-[140px]">${progressBarHtml(p)}<span class="text-[11px] text-slate-500">${p.progress || 0}% · Hạn ${fmtDateVN(p.endDate)}</span></td>
+            <td class="py-3 px-4 text-sm"><span class="font-semibold ${profitColor(projProfit(p))}">${formatShortCurrency(projProfit(p))}</span> ${marginBadge(projMargin(p), projProfit(p))}</td>
+            <td class="py-3 px-4"><div class="flex flex-wrap gap-1">${a.map(x => `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${x.c}">${x.t}</span>`).join('')}</div></td>
+          </tr>`).join('')
+          : `<tr><td colspan="6" class="py-8 text-center text-sm text-slate-400">Không có dự án nào cần cảnh báo.</td></tr>`;
+      }
+    };
+
+    // ---- KHÁCH HÀNG ----
+    window.renderCustomers = function() {
+      const q = (document.getElementById('filter-cust-search').value || '').trim().toLowerCase();
+      const st = document.getElementById('filter-cust-staff').value;
+      const list = appState.customers.filter(c => {
+        if (st && c.staffId !== st) return false;
+        if (!q) return true;
+        return [c.id, c.name, c.contact, c.phone, c.email].some(v => String(v || '').toLowerCase().includes(q));
+      });
+      const canEditC = window.hasPermission('edit_customer');
+      const canDelC = window.hasPermission('delete_customer');
+      const stats = c => {
+        const ps = appState.projects.filter(p => p.customerId === c.id);
+        return { n: ps.length, rev: ps.reduce((s, p) => s + (p.revenue || 0), 0), prof: ps.reduce((s, p) => s + projProfit(p), 0) };
+      };
+      const actions = c => `
+        <button onclick="viewCustomerProjects('${escapeHtmlText(c.id)}')" title="Xem dự án" class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-diagram-project"></i></button>
+        ${canEditC ? `<button onclick="openCustomerModal('${escapeHtmlText(c.id)}')" title="Sửa" class="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50"><i class="fa-solid fa-pen"></i></button>` : ''}
+        ${canDelC ? `<button onclick="deleteCustomer('${escapeHtmlText(c.id)}')" title="Xóa" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash"></i></button>` : ''}`;
+      const empty = appState.customers.length ? 'Không có khách hàng phù hợp bộ lọc.' : 'Chưa có khách hàng. Bấm "Thêm" để tạo khách hàng đầu tiên.';
+
+      document.getElementById('customers-table-body').innerHTML = list.length ? list.map(c => {
+        const s = stats(c);
+        return `<tr class="hover:bg-slate-50/80 transition">
+          <td class="py-3 px-4 font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(c.id)}</td>
+          <td class="py-3 px-4"><span class="text-sm font-semibold text-slate-800">${escapeHtmlText(c.name)}</span>${c.note ? `<span class="block text-[11px] text-slate-400 truncate max-w-xs">${escapeHtmlText(c.note)}</span>` : ''}</td>
+          <td class="py-3 px-4 text-xs text-slate-600"><div>${escapeHtmlText(c.contact || '—')}</div><div class="text-slate-400">${escapeHtmlText(c.phone || '')} ${escapeHtmlText(c.email || '')}</div></td>
+          <td class="py-3 px-4 text-xs text-slate-600"><span class="font-mono font-semibold">${escapeHtmlText(c.staffId)}</span> · ${escapeHtmlText(getStaffName(c.staffId))}</td>
+          <td class="py-3 px-4 text-sm font-semibold text-slate-700">${s.n}</td>
+          <td class="py-3 px-4 text-sm text-slate-700">${formatShortCurrency(s.rev)}</td>
+          <td class="py-3 px-4 text-sm font-semibold ${profitColor(s.prof)}">${formatShortCurrency(s.prof)}</td>
+          <td class="py-3 px-4 whitespace-nowrap">${actions(c)}</td></tr>`;
+      }).join('') : `<tr><td colspan="8" class="py-8 text-center text-sm text-slate-400">${empty}</td></tr>`;
+
+      document.getElementById('customers-mobile-cards').innerHTML = list.length ? list.map(c => {
+        const s = stats(c);
+        return `<div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2"><div><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(c.id)}</span><div class="text-sm font-semibold text-slate-800">${escapeHtmlText(c.name)}</div></div><div class="shrink-0">${actions(c)}</div></div>
+          <div class="text-xs text-slate-500">${escapeHtmlText(c.contact || '—')} ${escapeHtmlText(c.phone || '')}</div>
+          <div class="text-xs text-slate-500">NV: ${escapeHtmlText(getStaffName(c.staffId))} · ${s.n} dự án</div>
+          <div class="flex justify-between text-xs"><span>DT: <b>${formatShortCurrency(s.rev)}</b></span><span class="${profitColor(s.prof)}">LN: <b>${formatShortCurrency(s.prof)}</b></span></div></div>`;
+      }).join('') : `<div class="text-center text-sm text-slate-400 py-6">${empty}</div>`;
+    };
+
+    window.viewCustomerProjects = function(custId) {
+      document.getElementById('filter-proj-search').value = '';
+      document.getElementById('filter-proj-staff').value = '';
+      document.getElementById('filter-proj-status').value = '';
+      document.getElementById('filter-proj-customer').value = custId;
+      renderProjects();
+      switchTab('projects');
+    };
+
+    window.openCustomerModal = function(editId) {
+      const editing = typeof editId === 'string' && editId;
+      if (!guardPermission(editing ? 'edit_customer' : 'create_customer')) return;
+      if (!appState.staff.length) { showToast('Hãy thêm Nhân sự phụ trách trước khi tạo khách hàng.', 'warning'); return; }
+      updateBadgesAndDropdowns();
+      document.getElementById('customer-form').reset();
+      const idInput = document.getElementById('cust-id');
+      const c = editing ? appState.customers.find(x => x.id === editId) : null;
+      if (editing && !c) return;
+      document.getElementById('customer-modal-title').textContent = c ? 'Chỉnh Sửa Khách Hàng' : 'Thêm Khách Hàng Mới';
+      document.getElementById('cust-edit-original-id').value = c ? c.id : '';
+      idInput.value = c ? c.id : generateNextId('KH', appState.customers);
+      idInput.readOnly = !!c;
+      document.getElementById('cust-name').value = c ? c.name : '';
+      document.getElementById('cust-staff-id').value = c ? c.staffId : appState.staff[0].id;
+      document.getElementById('cust-contact').value = c ? (c.contact || '') : '';
+      document.getElementById('cust-phone').value = c ? (c.phone || '') : '';
+      document.getElementById('cust-email').value = c ? (c.email || '') : '';
+      document.getElementById('cust-note').value = c ? (c.note || '') : '';
+      openModal('customer-modal');
+    };
+
+    window.saveCustomer = async function(event) {
+      event.preventDefault();
+      const orig = document.getElementById('cust-edit-original-id').value;
+      if (!guardPermission(orig ? 'edit_customer' : 'create_customer')) return;
+      const id = orig || readId('cust-id');
+      if (!validId(id)) { showToast('Mã KH chỉ gồm chữ, số, dấu - hoặc _ (tối đa 40 ký tự).', 'error'); return; }
+      if (!orig && appState.customers.some(c => c.id === id)) { showToast(`Mã khách hàng ${id} đã tồn tại.`, 'error'); return; }
+      const obj = {
+        id,
+        name: document.getElementById('cust-name').value.trim(),
+        staffId: document.getElementById('cust-staff-id').value,
+        contact: document.getElementById('cust-contact').value.trim(),
+        phone: document.getElementById('cust-phone').value.trim(),
+        email: document.getElementById('cust-email').value.trim(),
+        note: document.getElementById('cust-note').value.trim()
+      };
+      try {
+        await saveRecord('customers', obj);
+        closeModal('customer-modal');
+        showToast(orig ? `Đã cập nhật khách hàng ${id}.` : `Đã thêm khách hàng ${id}.`);
+      } catch (err) { reportWriteError(err); }
+    };
+
+    window.deleteCustomer = function(id) {
+      if (!guardPermission('delete_customer')) return;
+      const n = appState.projects.filter(p => p.customerId === id).length;
+      if (n > 0) { showToast(`Không thể xóa: khách hàng ${id} còn ${n} dự án. Hãy xóa hoặc chuyển dự án trước.`, 'error'); return; }
+      openConfirmDialog('Xóa khách hàng', `Bạn chắc chắn muốn xóa khách hàng ${id}? Thao tác này không thể hoàn tác.`, async () => {
+        try { await removeRecord('customers', id); showToast(`Đã xóa khách hàng ${id}.`); } catch (err) { reportWriteError(err); }
+      });
+    };
+
+    // ---- DỰ ÁN ----
+    window.resetProjectFilters = function() {
+      ['filter-proj-search', 'filter-proj-customer', 'filter-proj-staff', 'filter-proj-status'].forEach(i => { document.getElementById(i).value = ''; });
+      renderProjects();
+    };
+
+    window.renderProjects = function() {
+      const q = (document.getElementById('filter-proj-search').value || '').trim().toLowerCase();
+      const fc = document.getElementById('filter-proj-customer').value;
+      const fs = document.getElementById('filter-proj-staff').value;
+      const fst = document.getElementById('filter-proj-status').value;
+      const list = appState.projects.filter(p => {
+        if (fc && p.customerId !== fc) return false;
+        if (fs && p.staffId !== fs) return false;
+        if (fst && p.status !== fst) return false;
+        if (!q) return true;
+        return [p.id, p.name, getCustomerName(p.customerId), p.customerId].some(v => String(v || '').toLowerCase().includes(q));
+      });
+      const canEditP = window.hasPermission('edit_project');
+      const canDelP = window.hasPermission('delete_project');
+      const actions = p => `
+        <button onclick="openProjectMindmapWorkspace('${escapeHtmlText(p.id)}')" title="Hồ sơ Mindmap" class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-sitemap"></i></button>
+        ${canEditP ? `<button onclick="openProjectModal('${escapeHtmlText(p.id)}')" title="Sửa" class="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50"><i class="fa-solid fa-pen"></i></button>` : ''}
+        ${canDelP ? `<button onclick="deleteProject('${escapeHtmlText(p.id)}')" title="Xóa" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"><i class="fa-solid fa-trash"></i></button>` : ''}`;
+      const empty = appState.projects.length ? 'Không có dự án phù hợp bộ lọc.' : 'Chưa có dự án. Bấm "Thêm dự án" để tạo dự án đầu tiên.';
+
+      document.getElementById('projects-filter-summary').textContent =
+        `Hiển thị ${list.length} / ${appState.projects.length} dự án`;
+
+      document.getElementById('projects-table-body').innerHTML = list.length ? list.map(p => {
+        const pf = projProfit(p);
+        return `<tr class="hover:bg-slate-50/80 transition">
+          <td class="py-3 px-4"><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(p.id)}</span><span class="block text-sm font-semibold text-slate-800">${escapeHtmlText(p.name)}</span></td>
+          <td class="py-3 px-4 text-xs text-slate-600"><span class="font-mono font-semibold">${escapeHtmlText(p.customerId)}</span><span class="block">${escapeHtmlText(getCustomerName(p.customerId))}</span></td>
+          <td class="py-3 px-4 text-xs text-slate-600">${escapeHtmlText(getStaffName(p.staffId))}</td>
+          <td class="py-3 px-4 min-w-[150px]">${getStatusBadge(p.status)}<div class="mt-1.5">${progressBarHtml(p)}</div><span class="text-[11px] text-slate-500">${p.progress || 0}% · ${fmtDateVN(p.startDate)} → ${fmtDateVN(p.endDate)}</span></td>
+          <td class="py-3 px-4 text-sm text-slate-700">${formatShortCurrency(p.revenue)}</td>
+          <td class="py-3 px-4 text-sm text-slate-700">${formatShortCurrency(p.cost)}</td>
+          <td class="py-3 px-4 text-sm"><span class="font-semibold ${profitColor(pf)}">${formatShortCurrency(pf)}</span> ${marginBadge(projMargin(p), pf)}</td>
+          <td class="py-3 px-4 whitespace-nowrap">${actions(p)}</td></tr>`;
+      }).join('') : `<tr><td colspan="8" class="py-8 text-center text-sm text-slate-400">${empty}</td></tr>`;
+
+      const tr = list.reduce((s, p) => s + (p.revenue || 0), 0), tc = list.reduce((s, p) => s + (p.cost || 0), 0), tp = tr - tc;
+      document.getElementById('projects-table-foot').innerHTML = list.length ? `<tr class="bg-slate-50 font-bold text-sm">
+        <td class="py-3 px-4 text-slate-700" colspan="4">Tổng cộng (${list.length} dự án)</td>
+        <td class="py-3 px-4">${formatShortCurrency(tr)}</td><td class="py-3 px-4">${formatShortCurrency(tc)}</td>
+        <td class="py-3 px-4 ${profitColor(tp)}">${formatShortCurrency(tp)} ${marginBadge(tr > 0 ? tp / tr * 100 : 0, tp)}</td><td></td></tr>` : '';
+
+      document.getElementById('projects-mobile-cards').innerHTML = list.length ? list.map(p => {
+        const pf = projProfit(p);
+        return `<div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2"><div><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(p.id)}</span><div class="text-sm font-semibold text-slate-800">${escapeHtmlText(p.name)}</div><div class="text-xs text-slate-500">${escapeHtmlText(getCustomerName(p.customerId))}</div></div><div class="shrink-0">${actions(p)}</div></div>
+          <div class="flex items-center justify-between">${getStatusBadge(p.status)}<span class="text-[11px] text-slate-500">Hạn ${fmtDateVN(p.endDate)}</span></div>
+          ${progressBarHtml(p)}<div class="text-[11px] text-slate-500">${p.progress || 0}% · NV: ${escapeHtmlText(getStaffName(p.staffId))}</div>
+          <div class="flex justify-between text-xs"><span>DT: <b>${formatShortCurrency(p.revenue)}</b></span><span>CP: <b>${formatShortCurrency(p.cost)}</b></span><span class="${profitColor(pf)}">LN: <b>${formatShortCurrency(pf)}</b></span></div></div>`;
+      }).join('') : `<div class="text-center text-sm text-slate-400 py-6">${empty}</div>`;
+    };
+
+    window.updateLiveProfitPreview = function() {
+      const r = Number(document.getElementById('proj-revenue').value) || 0;
+      const c = Number(document.getElementById('proj-cost').value) || 0;
+      const pf = r - c, m = r > 0 ? (pf / r) * 100 : 0;
+      const pv = document.getElementById('live-profit-val');
+      pv.textContent = formatCurrency(pf);
+      pv.className = `text-base font-bold ${profitColor(pf)}`;
+      const mv = document.getElementById('live-margin-val');
+      mv.textContent = m.toFixed(1) + '%';
+      mv.className = `inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${pf < 0 ? 'bg-rose-100 text-rose-700' : m < 10 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`;
+    };
+
+    window.syncProgressWithStatus = function() {
+      const status = document.getElementById('proj-status').value;
+      const slider = document.getElementById('proj-progress');
+      if (status === 'Hoàn thành') slider.value = 100;
+      else if (status === 'Chưa bắt đầu') slider.value = 0;
+      document.getElementById('proj-progress-label').textContent = slider.value + '%';
+    };
+
+    window.openProjectModal = function(editId) {
+      const editing = typeof editId === 'string' && editId;
+      if (!guardPermission(editing ? 'edit_project' : 'create_project')) return;
+      if (!appState.customers.length) { showToast('Hãy tạo Khách hàng trước khi thêm dự án.', 'warning'); return; }
+      if (!appState.staff.length) { showToast('Hãy thêm Nhân sự phụ trách trước khi thêm dự án.', 'warning'); return; }
+      updateBadgesAndDropdowns();
+      document.getElementById('project-form').reset();
+      const p = editing ? appState.projects.find(x => x.id === editId) : null;
+      if (editing && !p) return;
+      document.getElementById('project-modal-title').textContent = p ? 'Chỉnh Sửa Dự Án' : 'Thêm Dự Án Mới';
+      document.getElementById('proj-edit-original-id').value = p ? p.id : '';
+      const idInput = document.getElementById('proj-id');
+      idInput.value = p ? p.id : generateNextId('DA', appState.projects);
+      idInput.readOnly = !!p;
+      document.getElementById('proj-name').value = p ? p.name : '';
+      document.getElementById('proj-customer-id').value = p ? p.customerId : appState.customers[0].id;
+      document.getElementById('proj-staff-id').value = p ? p.staffId : appState.staff[0].id;
+      document.getElementById('proj-status').value = p ? p.status : 'Đang triển khai';
+      document.getElementById('proj-start-date').value = p ? (p.startDate || '') : todayStr();
+      document.getElementById('proj-end-date').value = p ? (p.endDate || '') : '';
+      document.getElementById('proj-progress').value = p ? (p.progress || 0) : 0;
+      document.getElementById('proj-progress-label').textContent = (p ? (p.progress || 0) : 0) + '%';
+      document.getElementById('proj-revenue').value = p ? (p.revenue || 0) : '';
+      document.getElementById('proj-cost').value = p ? (p.cost || 0) : '';
+      updateLiveProfitPreview();
+      openModal('project-modal');
+    };
+
+    window.saveProject = async function(event) {
+      event.preventDefault();
+      const orig = document.getElementById('proj-edit-original-id').value;
+      if (!guardPermission(orig ? 'edit_project' : 'create_project')) return;
+      const id = orig || readId('proj-id');
+      if (!validId(id)) { showToast('Mã DA chỉ gồm chữ, số, dấu - hoặc _ (tối đa 40 ký tự).', 'error'); return; }
+      if (!orig && appState.projects.some(p => p.id === id)) { showToast(`Mã dự án ${id} đã tồn tại.`, 'error'); return; }
+      const start = document.getElementById('proj-start-date').value;
+      const end = document.getElementById('proj-end-date').value;
+      if (start && end && end < start) { showToast('Hạn hoàn thành phải sau ngày bắt đầu.', 'error'); return; }
+      const customerId = document.getElementById('proj-customer-id').value;
+      const prev = orig ? appState.projects.find(p => p.id === orig) : null;
+      const cust = appState.customers.find(c => c.id === customerId);
+      const obj = {
+        ...(prev || {}),
+        id,
+        name: document.getElementById('proj-name').value.trim(),
+        customerId,
+        assignedByStaffId: prev && prev.customerId === customerId ? (prev.assignedByStaffId || (cust && cust.staffId) || '') : ((cust && cust.staffId) || ''),
+        staffId: document.getElementById('proj-staff-id').value,
+        status: document.getElementById('proj-status').value,
+        progress: Number(document.getElementById('proj-progress').value) || 0,
+        startDate: start,
+        endDate: end,
+        revenue: Number(document.getElementById('proj-revenue').value) || 0,
+        cost: Number(document.getElementById('proj-cost').value) || 0
+      };
+      if (!obj.mindmapSteps) obj.mindmapSteps = buildDefaultMindmapSteps(0, '');
+      try {
+        await saveRecord('projects', obj);
+        closeModal('project-modal');
+        showToast(orig ? `Đã cập nhật dự án ${id}.` : `Đã thêm dự án ${id}.`);
+      } catch (err) { reportWriteError(err); }
+    };
+
+    window.deleteProject = function(id) {
+      if (!guardPermission('delete_project')) return;
+      openConfirmDialog('Xóa dự án', `Bạn chắc chắn muốn xóa dự án ${id} cùng toàn bộ hồ sơ Mindmap? Không thể hoàn tác.`, async () => {
+        try {
+          await removeRecord('projects', id);
+          if (appState.selectedMindmapProjectId === id) appState.selectedMindmapProjectId = null;
+          showToast(`Đã xóa dự án ${id}.`);
+        } catch (err) { reportWriteError(err); }
+      });
+    };
+
+    // ---- NHÂN SỰ ----
+    window.renderStaff = function() {
+      const grid = document.getElementById('staff-cards-grid');
+      if (!grid) return;
+      const canManage = window.hasPermission('create');
+      const canDelS = window.hasPermission('delete_staff');
+      if (!appState.staff.length) {
+        grid.innerHTML = `<div class="col-span-full text-center text-sm text-slate-400 py-10">Chưa có nhân sự. Bấm "Thêm" để tạo nhân sự đầu tiên (cần có nhân sự trước khi tạo khách hàng và dự án).</div>`;
+        return;
+      }
+      grid.innerHTML = appState.staff.map(s => {
+        const custs = appState.customers.filter(c => c.staffId === s.id).length;
+        const projs = appState.projects.filter(p => p.staffId === s.id);
+        const rev = projs.reduce((a, p) => a + (p.revenue || 0), 0);
+        const initials = String(s.name || s.id).split(' ').slice(-2).map(w => w[0]).join('').toUpperCase();
+        return `<div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0">${escapeHtmlText(initials)}</div>
+              <div class="min-w-0"><div class="text-sm font-bold text-slate-800 truncate">${escapeHtmlText(s.name)}</div><div class="text-[11px] text-slate-500 truncate">${escapeHtmlText(s.role || 'Nhân viên')}</div></div>
+            </div>
+            <span class="font-mono text-[11px] font-bold text-indigo-600 shrink-0">${escapeHtmlText(s.id)}</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="rounded-xl bg-slate-50 py-2"><div class="text-base font-bold text-slate-800">${custs}</div><div class="text-[10px] text-slate-500">Khách hàng</div></div>
+            <div class="rounded-xl bg-slate-50 py-2"><div class="text-base font-bold text-slate-800">${projs.length}</div><div class="text-[10px] text-slate-500">Dự án</div></div>
+            <div class="rounded-xl bg-slate-50 py-2"><div class="text-sm font-bold text-slate-800">${formatShortCurrency(rev)}</div><div class="text-[10px] text-slate-500">Doanh thu</div></div>
+          </div>
+          ${(canManage || canDelS) ? `<div class="flex justify-end gap-1">
+            ${canManage ? `<button onclick="openStaffModal('${escapeHtmlText(s.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100"><i class="fa-solid fa-pen mr-1"></i>Sửa</button>` : ''}
+            ${canDelS ? `<button onclick="deleteStaff('${escapeHtmlText(s.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100"><i class="fa-solid fa-trash mr-1"></i>Xóa</button>` : ''}
+          </div>` : ''}</div>`;
+      }).join('');
+    };
+
+    window.openStaffModal = function(editId) {
+      const editing = typeof editId === 'string' && editId;
+      if (!guardPermission('create_staff')) return;
+      document.getElementById('staff-form').reset();
+      const s = editing ? appState.staff.find(x => x.id === editId) : null;
+      if (editing && !s) return;
+      document.getElementById('staff-modal-title').textContent = s ? 'Chỉnh Sửa Nhân Sự' : 'Thêm Nhân Sự Phụ Trách';
+      document.getElementById('staff-edit-original-id').value = s ? s.id : '';
+      const idInput = document.getElementById('staff-id');
+      idInput.value = s ? s.id : generateNextId('NV', appState.staff);
+      idInput.readOnly = !!s;
+      document.getElementById('staff-name').value = s ? s.name : '';
+      document.getElementById('staff-role').value = s ? (s.role || '') : '';
+      openModal('staff-modal');
+    };
+
+    window.saveStaff = async function(event) {
+      event.preventDefault();
+      if (!guardPermission('create_staff')) return;
+      const orig = document.getElementById('staff-edit-original-id').value;
+      const id = orig || readId('staff-id');
+      if (!validId(id)) { showToast('Mã NV chỉ gồm chữ, số, dấu - hoặc _ (tối đa 40 ký tự).', 'error'); return; }
+      if (!orig && appState.staff.some(s => s.id === id)) { showToast(`Mã nhân sự ${id} đã tồn tại.`, 'error'); return; }
+      const obj = { id, name: document.getElementById('staff-name').value.trim(), role: document.getElementById('staff-role').value.trim() };
+      try {
+        await saveRecord('staff', obj);
+        closeModal('staff-modal');
+        showToast(orig ? `Đã cập nhật nhân sự ${id}.` : `Đã thêm nhân sự ${id}.`);
+      } catch (err) { reportWriteError(err); }
+    };
+
+    window.deleteStaff = function(id) {
+      if (!guardPermission('delete_staff')) return;
+      const nc = appState.customers.filter(c => c.staffId === id).length;
+      const np = appState.projects.filter(p => p.staffId === id).length;
+      if (nc || np) { showToast(`Không thể xóa: ${id} đang phụ trách ${nc} khách hàng và ${np} dự án. Hãy chuyển phụ trách trước.`, 'error'); return; }
+      openConfirmDialog('Xóa nhân sự', `Bạn chắc chắn muốn xóa nhân sự ${id}?`, async () => {
+        try { await removeRecord('staff', id); showToast(`Đã xóa nhân sự ${id}.`); } catch (err) { reportWriteError(err); }
+      });
+    };
+
     function refreshAllViews() {
       applyUIPermissions();
       updateBadgesAndDropdowns();
