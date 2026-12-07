@@ -470,7 +470,7 @@
 
           <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col">
             <div class="mb-4">
-              <h3 class="font-bold text-slate-800 text-base">Trạng thái triển khai Dự án</h3>
+              <h3 class="font-bold text-slate-800 text-base">Giai đoạn các dự án</h3>
               <p class="text-xs text-slate-500">Tỷ trọng theo trạng thái hiện tại</p>
             </div>
             <div class="relative flex-1 min-h-[220px] flex items-center justify-center">
@@ -980,7 +980,7 @@
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Trạng thái triển khai</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Giai đoạn dự án</label>
               <select id="proj-status" onchange="syncProgressWithStatus()" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none">
                 <option value="Chưa bắt đầu">Chưa bắt đầu</option>
                 <option value="Đang triển khai" selected>Đang triển khai</option>
@@ -1038,7 +1038,11 @@
           </div>
         </div>
 
-        <div class="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
+        <div id="proj-lost-wrap" class="hidden space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+              <label class="block"><span class="block text-xs font-semibold text-slate-700 mb-1">Feedback từ chủ đầu tư / đơn vị mời thầu</span><textarea id="proj-feedback" rows="2" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"></textarea></label>
+              <label class="block"><span class="block text-xs font-semibold text-slate-700 mb-1">Bài học kinh nghiệm rút ra</span><textarea id="proj-lesson" rows="2" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"></textarea></label>
+            </div>
+            <div class="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
           <button type="button" onclick="closeModal('project-modal')" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium hover:bg-slate-50">Hủy bỏ</button>
           <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm">Lưu Dự Án</button>
         </div>
@@ -2160,17 +2164,20 @@
 
     function getStatusBadge(status) {
       const map = {
-        'Chưa bắt đầu': 'bg-slate-100 text-slate-700 border-slate-200',
-        'Đang triển khai': 'bg-blue-50 text-blue-700 border-blue-200',
-        'Tạm dừng': 'bg-rose-50 text-rose-700 border-rose-200',
-        'Hoàn thành': 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        'Nhận thông tin dự án': 'bg-slate-100 text-slate-700 border-slate-200',
+        'Chuẩn bị': 'bg-sky-50 text-sky-700 border-sky-200',
+        'Kết quả thầu': 'bg-violet-50 text-violet-700 border-violet-200',
+        'Tiến hành': 'bg-blue-50 text-blue-700 border-blue-200',
+        'Hoàn thành': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'Nhận feedback': 'bg-amber-50 text-amber-700 border-amber-200',
+        'Rút ra kinh nghiệm': 'bg-rose-50 text-rose-700 border-rose-200'
       };
       const cls = map[status] || 'bg-slate-100 text-slate-700 border-slate-200';
       return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${cls}">${status}</span>`;
     }
 
     function getProgressBarColor(progress, status) {
-      if (status === 'Tạm dừng') return 'bg-rose-500';
+      if (status === 'Nhận feedback' || status === 'Rút ra kinh nghiệm') return 'bg-rose-400';
       if (progress >= 100 || status === 'Hoàn thành') return 'bg-emerald-500';
       if (progress >= 60) return 'bg-indigo-600';
       return 'bg-amber-500';
@@ -2694,10 +2701,9 @@
     function projectAlerts(p) {
       const alerts = [];
       const today = todayStr();
-      const done = p.status === 'Hoàn thành';
+      const done = isClosed(p.status);
       if (!done && p.endDate && p.endDate < today) alerts.push({ t: 'Quá hạn', c: 'bg-rose-100 text-rose-700' });
-      if (p.status === 'Tạm dừng') alerts.push({ t: 'Tạm dừng', c: 'bg-amber-100 text-amber-700' });
-      if (projProfit(p) < 0) alerts.push({ t: 'Đang lỗ', c: 'bg-rose-100 text-rose-700' });
+      if (!isWon(p)) { /* chưa/không trúng thầu: không cảnh báo tài chính */ } else if (projProfit(p) < 0) alerts.push({ t: 'Đang lỗ', c: 'bg-rose-100 text-rose-700' });
       else if ((Number(p.revenue) || 0) > 0 && projMargin(p) < 10) alerts.push({ t: 'Biên LN thấp (<10%)', c: 'bg-amber-100 text-amber-700' });
       if (!done && p.endDate && p.endDate >= today) {
         const days = (new Date(p.endDate) - new Date(today)) / 86400000;
@@ -2708,18 +2714,19 @@
 
     window.renderDashboard = function() {
       const P = appState.projects.map(withActuals);
-      const rev = P.reduce((s, p) => s + (Number(p.revenue) || 0), 0);
-      const cost = P.reduce((s, p) => s + (Number(p.cost) || 0), 0);
+      const W = P.filter(isWon); // chỉ dự án trúng thầu mới tính doanh thu/chi phí
+      const rev = W.reduce((s, p) => s + (Number(p.revenue) || 0), 0);
+      const cost = W.reduce((s, p) => s + (Number(p.cost) || 0), 0);
       const profit = rev - cost;
-      const running = P.filter(p => p.status === 'Đang triển khai').length;
-      const finished = P.filter(p => p.status === 'Hoàn thành').length;
+      const running = P.filter(p => STATUS_BID.includes(p.status)).length;
+      const finished = P.filter(p => STATUS_LOST.includes(p.status)).length;
       const avg = P.length ? Math.round(P.reduce((s, p) => s + (Number(p.progress) || 0), 0) / P.length) : 0;
       const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
 
       setText('kpi-customers', appState.customers.length);
       setText('kpi-staff-count', appState.staff.length);
       setText('kpi-projects', P.length);
-      setText('kpi-projects-breakdown', `${running} chạy · ${finished} xong`);
+      setText('kpi-projects-breakdown', `${running} đang thầu · ${W.length} trúng · ${finished} trượt`);
       setText('kpi-avg-progress', avg + '%');
       setText('kpi-revenue', formatShortCurrency(rev));
       setText('kpi-cost', formatShortCurrency(cost));
@@ -2736,10 +2743,10 @@
       const groupBy = (document.getElementById('chart-group-by') || {}).value || 'customer';
       let labels = [], revs = [], costs = [], profs = [];
       if (groupBy === 'project') {
-        P.forEach(p => { labels.push(p.id); revs.push(p.revenue || 0); costs.push(p.cost || 0); profs.push(projProfit(p)); });
+        W.forEach(p => { labels.push(p.id); revs.push(p.revenue || 0); costs.push(p.cost || 0); profs.push(projProfit(p)); });
       } else {
         appState.customers.forEach(c => {
-          const ps = P.filter(p => p.customerId === c.id);
+          const ps = W.filter(p => p.customerId === c.id);
           if (!ps.length) return;
           labels.push(c.id);
           revs.push(ps.reduce((s, p) => s + (p.revenue || 0), 0));
@@ -2766,14 +2773,20 @@
               data: { labels, datasets: ds },
               options: {
                 responsive: true, maintainAspectRatio: false,
+                onHover: (e, els) => { if (e.native && e.native.target) e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                onClick: (e, els, chart) => {
+                  if (!els.length) return;
+                  const key = chart.data.labels[els[0].index];
+                  if (document.getElementById('chart-group-by').value === 'project') openProjectDetail(key); else viewCustomerProjects(key);
+                },
                 plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${formatCurrency(c.parsed.y)}` } } },
                 scales: { y: { ticks: { callback: axisFmt } } }
               }
             });
           }
         }
-        const statuses = ['Chưa bắt đầu', 'Đang triển khai', 'Tạm dừng', 'Hoàn thành'];
-        const colors = ['#94a3b8', '#3b82f6', '#f43f5e', '#10b981'];
+        const statuses = STATUS_ALL;
+        const colors = STATUS_COLORS;
         const counts = statuses.map(s => P.filter(p => p.status === s).length);
         const sc = document.getElementById('statusChart');
         if (sc) {
@@ -2784,14 +2797,16 @@
             statusChartInstance = new Chart(sc, {
               type: 'doughnut',
               data: { labels: statuses, datasets: [{ data: counts, backgroundColor: colors, borderWidth: 0 }] },
-              options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { display: false } } }
+              options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { display: false } },
+                onHover: (e, els) => { if (e.native && e.native.target) e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                onClick: (e, els) => { if (els.length) goProjectsByFilter(STATUS_ALL[els[0].index]); } }
             });
           }
         }
         const legend = document.getElementById('status-legend');
         if (legend) {
           legend.innerHTML = statuses.map((s, i) => `
-            <div class="flex items-center justify-between text-xs py-1">
+            <div class="flex items-center justify-between text-xs py-1 px-1 -mx-1 rounded cursor-pointer hover:bg-slate-50" onclick="goProjectsByFilter('${s}')" title="Xem các dự án giai đoạn này">
               <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${colors[i]}"></span>${s}</span>
               <span class="font-semibold text-slate-700">${counts[i]}${P.length ? ` (${Math.round(counts[i] / P.length * 100)}%)` : ''}</span>
             </div>`).join('');
@@ -2803,8 +2818,8 @@
       if (body) {
         const rows = P.map(p => ({ p, a: projectAlerts(p) })).filter(x => x.a.length).sort((x, y) => y.a.length - x.a.length).slice(0, 10);
         body.innerHTML = rows.length ? rows.map(({ p, a }) => `
-          <tr class="hover:bg-slate-50/80 transition">
-            <td class="py-3 px-4"><button onclick="openProjectMindmapWorkspace('${escapeHtmlText(p.id)}')" class="text-left"><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(p.id)}</span><span class="block text-sm font-semibold text-slate-800">${escapeHtmlText(p.name)}</span></button></td>
+          <tr class="hover:bg-slate-50/80 transition cursor-pointer" onclick="openProjectDetail('${escapeHtmlText(p.id)}')" title="Xem chi tiết dự án">
+            <td class="py-3 px-4"><button class="text-left"><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(p.id)}</span><span class="block text-sm font-semibold text-slate-800">${escapeHtmlText(p.name)}</span></button></td>
             <td class="py-3 px-4 text-sm text-slate-600">${escapeHtmlText(getCustomerName(p.customerId))}</td>
             <td class="py-3 px-4 text-sm text-slate-600">${escapeHtmlText(getStaffName(p.staffId))}</td>
             <td class="py-3 px-4 min-w-[140px]">${progressBarHtml(p)}<span class="text-[11px] text-slate-500">${p.progress || 0}% · Hạn ${fmtDateVN(p.endDate)}</span></td>
@@ -2828,7 +2843,7 @@
       const canDelC = window.hasPermission('delete_customer');
       const stats = c => {
         const ps = appState.projects.map(withActuals).filter(p => p.customerId === c.id);
-        return { n: ps.length, rev: ps.reduce((s, p) => s + (p.revenue || 0), 0), prof: ps.reduce((s, p) => s + projProfit(p), 0) };
+        const w = ps.filter(isWon); return { n: ps.length, rev: w.reduce((s, p) => s + (p.revenue || 0), 0), prof: w.reduce((s, p) => s + projProfit(p), 0) };
       };
       const actions = c => `
         <button onclick="viewCustomerProjects('${escapeHtmlText(c.id)}')" title="Xem dự án" class="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50"><i class="fa-solid fa-diagram-project"></i></button>
@@ -2936,7 +2951,7 @@
       const list = appState.projects.map(withActuals).filter(p => {
         if (fc && p.customerId !== fc) return false;
         if (fs && p.staffId !== fs) return false;
-        if (fst && p.status !== fst) return false;
+        if (fst && (fst.startsWith('grp:') ? !({ 'grp:bid': STATUS_BID, 'grp:won': STATUS_WON, 'grp:lost': STATUS_LOST }[fst] || []).includes(p.status) : p.status !== fst)) return false;
         if (!q) return true;
         return [p.id, p.name, getCustomerName(p.customerId), p.customerId].some(v => String(v || '').toLowerCase().includes(q));
       });
@@ -2954,20 +2969,21 @@
 
       document.getElementById('projects-table-body').innerHTML = list.length ? list.map(p => {
         const pf = projProfit(p);
-        return `<tr class="hover:bg-slate-50/80 transition">
+        return `<tr class="hover:bg-slate-50/80 transition cursor-pointer" onclick="openProjectDetail('${escapeHtmlText(p.id)}')">
           <td class="py-3 px-4"><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(p.id)}</span><span class="block text-sm font-semibold text-slate-800">${escapeHtmlText(p.name)}</span></td>
           <td class="py-3 px-4 text-xs text-slate-600"><span class="font-mono font-semibold">${escapeHtmlText(p.customerId)}</span><span class="block">${escapeHtmlText(getCustomerName(p.customerId))}</span></td>
           <td class="py-3 px-4 text-xs text-slate-600">${escapeHtmlText(getStaffName(p.staffId))}</td>
           <td class="py-3 px-4 min-w-[150px]">${getStatusBadge(p.status)}<div class="mt-1.5">${progressBarHtml(p)}</div><span class="text-[11px] text-slate-500">${p.progress || 0}% · ${fmtDateVN(p.startDate)} → ${fmtDateVN(p.endDate)}</span></td>
-          <td class="py-3 px-4 text-sm text-slate-700">${formatShortCurrency(p.revenue)}<span class="block text-[10px] text-slate-400">${p._actual ? 'thực tế' : 'kế hoạch'}</span></td>
+          <td class="py-3 px-4 text-sm text-slate-700">${formatShortCurrency(p.revenue)}<span class="block text-[10px] text-slate-400">${!isWon(p) ? 'dự kiến, chưa tính' : p._actual ? 'thực tế' : 'kế hoạch'}</span></td>
           <td class="py-3 px-4 text-sm text-slate-700">${formatShortCurrency(p.cost)}</td>
           <td class="py-3 px-4 text-sm"><span class="font-semibold ${profitColor(pf)}">${formatShortCurrency(pf)}</span> ${marginBadge(projMargin(p), pf)}</td>
-          <td class="py-3 px-4 whitespace-nowrap">${actions(p)}</td></tr>`;
+          <td class="py-3 px-4 whitespace-nowrap" onclick="event.stopPropagation()">${actions(p)}</td></tr>`;
       }).join('') : `<tr><td colspan="8" class="py-8 text-center text-sm text-slate-400">${empty}</td></tr>`;
 
-      const tr = list.reduce((s, p) => s + (p.revenue || 0), 0), tc = list.reduce((s, p) => s + (p.cost || 0), 0), tp = tr - tc;
+      const wl = list.filter(isWon);
+      const tr = wl.reduce((s, p) => s + (p.revenue || 0), 0), tc = wl.reduce((s, p) => s + (p.cost || 0), 0), tp = tr - tc;
       document.getElementById('projects-table-foot').innerHTML = list.length ? `<tr class="bg-slate-50 font-bold text-sm">
-        <td class="py-3 px-4 text-slate-700" colspan="4">Tổng cộng (${list.length} dự án)</td>
+        <td class="py-3 px-4 text-slate-700" colspan="4">Tổng dự án trúng thầu (${wl.length}/${list.length} dự án)</td>
         <td class="py-3 px-4">${formatShortCurrency(tr)}</td><td class="py-3 px-4">${formatShortCurrency(tc)}</td>
         <td class="py-3 px-4 ${profitColor(tp)}">${formatShortCurrency(tp)} ${marginBadge(tr > 0 ? tp / tr * 100 : 0, tp)}</td><td></td></tr>` : '';
 
@@ -2993,11 +3009,16 @@
       mv.className = `inline-block px-2.5 py-0.5 rounded-full text-xs font-bold ${pf < 0 ? 'bg-rose-100 text-rose-700' : m < 10 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`;
     };
 
+    window.toggleLostFields = function() {
+      document.getElementById('proj-lost-wrap').classList.toggle('hidden', !isLostStatus(document.getElementById('proj-status').value));
+    };
+
     window.syncProgressWithStatus = function() {
       const status = document.getElementById('proj-status').value;
       const slider = document.getElementById('proj-progress');
       if (status === 'Hoàn thành') slider.value = 100;
-      else if (status === 'Chưa bắt đầu') slider.value = 0;
+      else if (status === 'Nhận thông tin dự án') slider.value = 0;
+      toggleLostFields();
       document.getElementById('proj-progress-label').textContent = slider.value + '%';
     };
 
@@ -3018,13 +3039,16 @@
       document.getElementById('proj-name').value = p ? p.name : '';
       document.getElementById('proj-customer-id').value = p ? p.customerId : appState.customers[0].id;
       document.getElementById('proj-staff-id').value = p ? p.staffId : appState.staff[0].id;
-      document.getElementById('proj-status').value = p ? p.status : 'Đang triển khai';
+      document.getElementById('proj-status').value = p ? normalizeStatus(p.status) : 'Nhận thông tin dự án';
       document.getElementById('proj-start-date').value = p ? (p.startDate || '') : todayStr();
       document.getElementById('proj-end-date').value = p ? (p.endDate || '') : '';
       document.getElementById('proj-progress').value = p ? (p.progress || 0) : 0;
       document.getElementById('proj-progress-label').textContent = (p ? (p.progress || 0) : 0) + '%';
       document.getElementById('proj-revenue').value = p ? (p.revenue || 0) : '';
       document.getElementById('proj-cost').value = p ? (p.cost || 0) : '';
+      document.getElementById('proj-feedback').value = p ? (p.feedback || '') : '';
+      document.getElementById('proj-lesson').value = p ? (p.lesson || '') : '';
+      toggleLostFields();
       updateLiveProfitPreview();
       openModal('project-modal');
     };
@@ -3054,7 +3078,9 @@
         startDate: start,
         endDate: end,
         revenue: Number(document.getElementById('proj-revenue').value) || 0,
-        cost: Number(document.getElementById('proj-cost').value) || 0
+        cost: Number(document.getElementById('proj-cost').value) || 0,
+        feedback: document.getElementById('proj-feedback').value.trim(),
+        lesson: document.getElementById('proj-lesson').value.trim()
       };
       if (!obj.mindmapSteps) obj.mindmapSteps = buildDefaultMindmapSteps(0, '');
       try {
@@ -3088,7 +3114,7 @@
       grid.innerHTML = appState.staff.map(s => {
         const custs = appState.customers.filter(c => c.staffId === s.id).length;
         const projs = appState.projects.map(withActuals).filter(p => p.staffId === s.id);
-        const rev = projs.reduce((a, p) => a + (p.revenue || 0), 0);
+        const rev = projs.filter(isWon).reduce((a, p) => a + (p.revenue || 0), 0);
         const initials = String(s.name || s.id).split(' ').slice(-2).map(w => w[0]).join('').toUpperCase();
         return `<div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-3">
           <div class="flex items-start justify-between gap-2">
@@ -3154,6 +3180,26 @@
     // =========================================================================
     // 12C. SỔ THU CHI THỰC TẾ THEO TỪNG CHUYẾN HÀNG / TỪNG KHOẢN
     // =========================================================================
+    // ---- Quy trình dự án: Đấu thầu -> (Trúng: Tiến hành -> Hoàn thành) | (Trượt: Nhận feedback -> Rút ra kinh nghiệm) ----
+    const STATUS_BID = ['Nhận thông tin dự án', 'Chuẩn bị', 'Kết quả thầu'];
+    const STATUS_WON = ['Tiến hành', 'Hoàn thành'];
+    const STATUS_LOST = ['Nhận feedback', 'Rút ra kinh nghiệm'];
+    const STATUS_ALL = [...STATUS_BID, ...STATUS_WON, ...STATUS_LOST];
+    const STATUS_COLORS = ['#94a3b8', '#38bdf8', '#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#f43f5e'];
+    const STATUS_OPTIONS_HTML =
+      `<optgroup label="Giai đoạn đấu thầu">${STATUS_BID.map(x => `<option value="${x}">${x}</option>`).join('')}</optgroup>` +
+      `<optgroup label="Trúng thầu">${STATUS_WON.map(x => `<option value="${x}">${x}</option>`).join('')}</optgroup>` +
+      `<optgroup label="Không trúng thầu">${STATUS_LOST.map(x => `<option value="${x}">${x}</option>`).join('')}</optgroup>`;
+    // Dữ liệu cũ dùng trạng thái cũ -> quy đổi khi hiển thị
+    function normalizeStatus(st) {
+      return ({ 'Chưa bắt đầu': 'Nhận thông tin dự án', 'Đang triển khai': 'Tiến hành', 'Tạm dừng': 'Tiến hành' })[st] || (STATUS_ALL.includes(st) ? st : 'Nhận thông tin dự án');
+    }
+    const isWon = p => STATUS_WON.includes(p.status);
+    const isLostStatus = st => STATUS_LOST.includes(st);
+    const isClosed = st => st === 'Hoàn thành' || isLostStatus(st);
+    document.getElementById('proj-status').innerHTML = STATUS_OPTIONS_HTML;
+    document.getElementById('filter-proj-status').innerHTML = '<option value="">-- Tất cả giai đoạn --</option><option value="grp:bid">Tất cả: đang đấu thầu</option><option value="grp:won">Tất cả: trúng thầu</option><option value="grp:lost">Tất cả: không trúng thầu</option>' + STATUS_OPTIONS_HTML;
+
     const REV_CATS = ['Cước vận chuyển', 'Phụ phí (chờ tải, lưu bãi)', 'Phí nâng hạ / cẩu', 'Thu hộ / hoàn ứng', 'Doanh thu khác'];
     const COST_CATS = ['Nhiên liệu', 'Phí cầu đường (BOT)', 'Lương / công tác phí tài xế', 'Thuê xe ngoài / đối tác vận tải', 'Thuê cẩu / thiết bị',
       'Phí cảng / bến bãi / lưu kho', 'Giấy phép siêu trường siêu trọng', 'Bảo hiểm hàng hóa', 'Sửa chữa / bảo dưỡng', 'Phạt / xử lý sự cố', 'Chi phí quản lý', 'Chi phí khác'];
@@ -3165,8 +3211,9 @@
     // Nếu dự án đã có sổ thu chi → dùng số thực tế; chưa có → dùng số kế hoạch nhập ở form dự án
     function withActuals(p) {
       const es = projEntries(p.id);
-      if (!es.length) return { ...p, _actual: false };
-      return { ...p, _actual: true, revenue: sumEntries(es, 'revenue'), cost: sumEntries(es, 'cost') };
+      const st = normalizeStatus(p.status);
+      if (!es.length) return { ...p, status: st, _actual: false };
+      return { ...p, status: st, _actual: true, revenue: sumEntries(es, 'revenue'), cost: sumEntries(es, 'cost') };
     }
 
     document.body.insertAdjacentHTML('beforeend', `
@@ -3202,7 +3249,7 @@
       <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[94vh] overflow-y-auto">
         <div id="entry-head" class="px-5 py-4 text-white font-bold flex items-center justify-between"><span id="entry-title"></span><button type="button" onclick="closeModal('entry-modal')" class="text-2xl leading-none px-1">&times;</button></div>
         <form id="entry-form" onsubmit="saveEntry(event)" class="p-5 space-y-3 text-sm">
-          <input type="hidden" id="en-id" /><input type="hidden" id="en-type" />
+          <div id="en-audit" class="text-[11px] text-slate-400 empty:hidden"></div><input type="hidden" id="en-id" /><label class="block"><span class="text-xs font-semibold text-slate-600">Loại</span><select id="en-type" onchange="onEntryTypeChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"><option value="revenue">Doanh thu</option><option value="cost">Chi phí</option></select></label>
           <div class="grid grid-cols-2 gap-3">
             <label class="block"><span class="text-xs font-semibold text-slate-600">Ngày *</span><input type="date" id="en-date" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
             <label class="block"><span class="text-xs font-semibold text-slate-600">Chuyến hàng</span><input id="en-trip" list="trip-list" placeholder="VD: CH-01 Hải Phòng → Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /><datalist id="trip-list"></datalist></label>
@@ -3278,19 +3325,28 @@
         const vat = e.hasVat
           ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">Có HĐ</span> <span class="text-slate-500">${e.vatRate == null ? 'KCT' : e.vatRate + '%'} · ${escapeHtmlText(e.invoiceNo || '')}</span>${e.vatRate != null ? `<div class="text-[10px] text-slate-400">VAT ${formatShortCurrency(entryVat(e))}</div>` : ''}`
           : `<span class="px-1.5 py-0.5 rounded ${isRev ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'} font-semibold">Không HĐ</span>`;
-        return `<tr class="hover:bg-slate-50/80 align-top">
+        return `<tr class="hover:bg-slate-50/80 align-top ${canW ? 'cursor-pointer' : ''}" ${canW ? `onclick="openEntryModal('${e.type}','${escapeHtmlText(e.id)}')" title="Bấm để sửa dòng này"` : ''}>
           <td class="py-2.5 px-3 whitespace-nowrap">${fmtDateVN(e.date)}</td>
           <td class="py-2.5 px-3">${escapeHtmlText(e.tripCode || '—')}</td>
           <td class="py-2.5 px-3"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${isRev ? 'bg-emerald-500' : 'bg-rose-500'}"></span>${escapeHtmlText(e.category)}</td>
           <td class="py-2.5 px-3">${escapeHtmlText(e.partner || '—')}</td>
           <td class="py-2.5 px-3 max-w-[260px]">${e.unplanned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold mr-1">Phát sinh</span>' : ''}${escapeHtmlText(e.reason || '')}${e.note ? `<div class="text-slate-400">${escapeHtmlText(e.note)}</div>` : ''}</td>
           <td class="py-2.5 px-3 text-right font-bold whitespace-nowrap ${isRev ? 'text-emerald-700' : 'text-rose-700'}">${isRev ? '+' : '−'}${formatCurrency(e.amount)}</td>
-          <td class="py-2.5 px-3 whitespace-nowrap">${vat}${link}</td>
-          <td class="py-2.5 px-3 whitespace-nowrap">${canW ? `<button onclick="openEntryModal('${e.type}','${escapeHtmlText(e.id)}')" class="p-1 text-amber-600"><i class="fa-solid fa-pen"></i></button>` : ''}${canDel ? `<button onclick="deleteEntry('${escapeHtmlText(e.id)}')" class="p-1 text-rose-600"><i class="fa-solid fa-trash"></i></button>` : ''}</td></tr>`;
+          <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${vat}${link}</td>
+          <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${canW ? `<button onclick="openEntryModal('${e.type}','${escapeHtmlText(e.id)}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Sửa</button>` : ''}${canDel ? ` <button onclick="deleteEntry('${escapeHtmlText(e.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold"><i class="fa-solid fa-trash mr-1"></i>Xóa</button>` : ''}</td></tr>`;
       }).join('') : `<tr><td colspan="8" class="py-8 text-center text-slate-400">${all.length ? 'Không có khoản nào phù hợp bộ lọc.' : 'Chưa có khoản thu chi nào. Bấm "+ Doanh thu" hoặc "+ Chi phí" để nhập.'}</td></tr>`;
     };
 
     window.filterLedgerTrip = function(k) { document.getElementById('ledger-f-q').value = k; renderLedger(); };
+
+    window.onEntryTypeChange = function() {
+      const type = document.getElementById('en-type').value, editing = !!document.getElementById('en-id').value;
+      const cat = document.getElementById('en-cat');
+      cat.innerHTML = (type === 'revenue' ? REV_CATS : COST_CATS).map(c => `<option>${c}</option>`).join('');
+      document.getElementById('entry-head').className = `px-5 py-4 text-white font-bold flex items-center justify-between ${type === 'revenue' ? 'bg-emerald-600' : 'bg-rose-600'}`;
+      document.getElementById('entry-title').textContent = `${editing ? 'Sửa' : 'Thêm'} ${type === 'revenue' ? 'doanh thu' : 'chi phí'}`;
+      document.getElementById('en-partner-label').textContent = type === 'revenue' ? 'Khách hàng thanh toán' : 'Nhà cung cấp / đối tác';
+    };
 
     window.openEntryModal = function(type, editId) {
       if (!guardPermission('edit_project')) return;
@@ -3300,10 +3356,7 @@
       document.getElementById('entry-form').reset();
       document.getElementById('en-id').value = e ? e.id : '';
       document.getElementById('en-type').value = type;
-      document.getElementById('entry-head').className = `px-5 py-4 text-white font-bold flex items-center justify-between ${type === 'revenue' ? 'bg-emerald-600' : 'bg-rose-600'}`;
-      document.getElementById('entry-title').textContent = `${e ? 'Sửa' : 'Thêm'} ${type === 'revenue' ? 'doanh thu' : 'chi phí'}`;
-      document.getElementById('en-partner-label').textContent = type === 'revenue' ? 'Khách hàng thanh toán' : 'Nhà cung cấp / đối tác';
-      document.getElementById('en-cat').innerHTML = (type === 'revenue' ? REV_CATS : COST_CATS).map(c => `<option>${c}</option>`).join('');
+      onEntryTypeChange();
       document.getElementById('trip-list').innerHTML = [...new Set(projEntries(ledgerProjectId).map(x => x.tripCode).filter(Boolean))].map(c => `<option value="${escapeHtmlText(c)}">`).join('');
       document.getElementById('en-date').value = e ? e.date : todayStr();
       if (e) {
@@ -3314,6 +3367,7 @@
         document.getElementById('en-inv').value = e.invoiceNo || ''; document.getElementById('en-unplanned').checked = !!e.unplanned;
         document.getElementById('en-reason').value = e.reason || ''; document.getElementById('en-note').value = e.note || ''; document.getElementById('en-doc').value = e.docLink || '';
       }
+      document.getElementById('en-audit').textContent = e ? `Nhập bởi ${e.createdBy || '—'}${e.updatedAtMs ? ` · sửa lần cuối bởi ${e.updatedBy || '—'} lúc ${new Date(e.updatedAtMs).toLocaleString('vi-VN')}` : ''}` : '';
       toggleVatFields();
       openModal('entry-modal');
     };
@@ -3367,6 +3421,91 @@
       document.body.appendChild(a); a.click(); a.remove();
     };
 
+    // =========================================================================
+    // 12D. TRANG CHI TIẾT DỰ ÁN + ĐIỀU HƯỚNG TỪ DASHBOARD
+    // =========================================================================
+    let detailProjectId = null;
+    document.body.insertAdjacentHTML('beforeend', `
+    <div id="project-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-2 sm:p-4 modal-backdrop">
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden">
+        <div class="bg-slate-900 text-white px-5 py-4 flex items-start justify-between gap-3">
+          <div class="min-w-0"><div class="text-xs text-slate-400">Chi tiết dự án</div><h3 id="pd-title" class="font-bold text-base sm:text-lg truncate"></h3><div id="pd-badge" class="mt-1"></div></div>
+          <button onclick="closeModal('project-detail-modal')" class="text-slate-400 hover:text-white text-2xl leading-none px-1">&times;</button>
+        </div>
+        <div id="pd-body" class="overflow-y-auto p-4 sm:p-5 space-y-4"></div>
+      </div>
+    </div>`);
+
+    window.openProjectDetail = function(pid) {
+      if (!appState.projects.some(p => p.id === pid)) return;
+      detailProjectId = pid;
+      openModal('project-detail-modal');
+      renderProjectDetail();
+    };
+
+    window.renderProjectDetail = function() {
+      if (!detailProjectId || document.getElementById('project-detail-modal').classList.contains('hidden')) return;
+      const raw = appState.projects.find(x => x.id === detailProjectId);
+      if (!raw) { closeModal('project-detail-modal'); return; }
+      const p = withActuals(raw), id = escapeHtmlText(p.id);
+      const cust = appState.customers.find(c => c.id === p.customerId) || {};
+      const es = projEntries(p.id), pf = projProfit(p), won = isWon(p);
+      const noInv = es.filter(e => e.type === 'cost' && !e.hasVat).reduce((s, e) => s + e.amount, 0);
+      document.getElementById('pd-title').textContent = `${p.id} · ${p.name}`;
+      document.getElementById('pd-badge').innerHTML = getStatusBadge(p.status);
+      const info = (t, v) => `<div class="rounded-xl bg-slate-50 p-3"><div class="text-[10px] uppercase font-semibold text-slate-400">${t}</div><div class="text-sm font-semibold text-slate-800 break-words">${v}</div></div>`;
+      const card = (t, v, sub, cls = 'text-slate-900') => `<div class="rounded-xl border border-slate-200 p-3"><div class="text-[10px] uppercase font-semibold text-slate-400">${t}</div><div class="text-base font-bold ${cls}">${v}</div><div class="text-[11px] text-slate-500">${sub}</div></div>`;
+      const canEditP = window.hasPermission('edit_project');
+      const last = es.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAtMs || 0) - (a.createdAtMs || 0)).slice(0, 6);
+      document.getElementById('pd-body').innerHTML = `
+        <div class="flex flex-wrap gap-2">
+          <button onclick="closeModal('project-detail-modal');openProjectMindmapWorkspace('${id}')" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"><i class="fa-solid fa-sitemap mr-1"></i>Hồ sơ Mindmap</button>
+          <button onclick="closeModal('project-detail-modal');openLedger('${id}')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><i class="fa-solid fa-file-invoice-dollar mr-1"></i>Sổ thu chi</button>
+          ${canEditP ? `<button onclick="closeModal('project-detail-modal');openProjectModal('${id}')" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"><i class="fa-solid fa-pen mr-1"></i>Sửa thông tin</button>` : ''}
+          <button onclick="closeModal('project-detail-modal');viewCustomerProjects('${escapeHtmlText(p.customerId)}')" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold">Dự án khác của khách hàng</button>
+        </div>
+        <div>${progressBarHtml(p)}<div class="text-[11px] text-slate-500 mt-1">Tiến độ hồ sơ: ${p.progress || 0}%</div></div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          ${info('Khách hàng', `${escapeHtmlText(cust.name || p.customerId)}<div class="text-[11px] font-normal text-slate-500">${escapeHtmlText([cust.contact, cust.phone, cust.email].filter(Boolean).join(' · '))}</div>`)}
+          ${info('Nhân sự phụ trách', escapeHtmlText(getStaffName(p.staffId)))}
+          ${info('Người giao việc', escapeHtmlText(p.assignedByStaffId ? getStaffName(p.assignedByStaffId) : '—'))}
+          ${info('Thời gian', `${fmtDateVN(p.startDate)} → ${fmtDateVN(p.endDate)}`)}
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          ${card(won ? 'Doanh thu' : 'Doanh thu dự kiến', formatShortCurrency(p.revenue), p._actual ? `Kế hoạch: ${formatShortCurrency(raw.revenue)}` : 'Theo kế hoạch', 'text-emerald-700')}
+          ${card(won ? 'Chi phí' : 'Chi phí dự kiến', formatShortCurrency(p.cost), p._actual ? `Dự toán: ${formatShortCurrency(raw.cost)}` : 'Theo dự toán', 'text-rose-700')}
+          ${card('Lợi nhuận', formatShortCurrency(pf), `Biên ${projMargin(p).toFixed(1)}%`, profitColor(pf))}
+          ${card('Chi phí không có HĐ VAT', formatShortCurrency(noInv), `${es.length} khoản thu chi`, noInv > 0 ? 'text-amber-600' : 'text-slate-900')}
+        </div>
+        ${won ? '' : '<div class="text-[11px] text-slate-500">Dự án chưa/không trúng thầu nên các số trên là dự kiến và không được cộng vào doanh thu, chi phí tổng.</div>'}
+        ${(raw.feedback || raw.lesson) ? `<div class="grid sm:grid-cols-2 gap-3">${raw.feedback ? info('Feedback từ chủ đầu tư', escapeHtmlText(raw.feedback)) : ''}${raw.lesson ? info('Bài học kinh nghiệm', escapeHtmlText(raw.lesson)) : ''}</div>` : ''}
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-2">Thu chi gần đây</div>
+          ${last.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-xs text-left"><tbody class="divide-y divide-slate-100">${last.map(e => `<tr><td class="py-2 px-3 whitespace-nowrap">${fmtDateVN(e.date)}</td><td class="py-2 px-3">${escapeHtmlText(e.tripCode || '—')}</td><td class="py-2 px-3">${escapeHtmlText(e.category)}</td><td class="py-2 px-3 text-right font-bold ${e.type === 'revenue' ? 'text-emerald-700' : 'text-rose-700'}">${e.type === 'revenue' ? '+' : '−'}${formatCurrency(e.amount)}</td><td class="py-2 px-3">${e.hasVat ? 'Có HĐ' : 'Không HĐ'}</td></tr>`).join('')}</tbody></table></div>`
+            : '<div class="text-xs text-slate-400">Chưa có khoản thu chi nào.</div>'}
+        </div>`;
+    };
+
+    // ---- Điều hướng từ Dashboard ----
+    window.goProjectsByFilter = function(statusFilter) {
+      ['filter-proj-search', 'filter-proj-customer', 'filter-proj-staff'].forEach(i => { document.getElementById(i).value = ''; });
+      document.getElementById('filter-proj-status').value = statusFilter || '';
+      renderProjects();
+      switchTab('projects');
+    };
+    [['kpi-customers', () => switchTab('customers')],
+     ['kpi-projects', () => goProjectsByFilter('')], ['kpi-avg-progress', () => goProjectsByFilter('')],
+     ['kpi-revenue', () => goProjectsByFilter('grp:won')], ['kpi-cost', () => goProjectsByFilter('grp:won')], ['kpi-profit', () => goProjectsByFilter('grp:won')]
+    ].forEach(([id, fn]) => {
+      const el = document.getElementById(id); const card = el && el.closest('div.rounded-2xl');
+      if (card) { card.classList.add('cursor-pointer', 'hover:ring-2', 'hover:ring-indigo-300', 'transition'); card.title = 'Bấm để xem chi tiết'; card.addEventListener('click', fn); }
+    });
+    // Dòng "NV phụ trách" nằm chung thẻ Khách hàng nhưng dẫn tới tab Nhân sự
+    (function() {
+      const row = document.getElementById('kpi-staff-count') && document.getElementById('kpi-staff-count').parentElement;
+      if (row) { row.classList.add('cursor-pointer', 'hover:underline'); row.title = 'Xem nhân sự'; row.addEventListener('click', e => { e.stopPropagation(); switchTab('staff'); }); }
+    })();
+
     function refreshAllViews() {
       applyUIPermissions();
       updateBadgesAndDropdowns();
@@ -3377,6 +3516,7 @@
       renderUsersTable();
       renderMindmapWorkspace();
       if (typeof renderLedger === 'function') renderLedger();
+      if (typeof renderProjectDetail === 'function') renderProjectDetail();
     }
 
     // =========================================================================
@@ -3437,9 +3577,6 @@
 
       const newProgress = calculateProgressFromMindmap(stepsMap);
       let newStatus = proj.status;
-      if (newProgress === 100) newStatus = 'Hoàn thành';
-      else if (newProgress > 0 && proj.status === 'Chưa bắt đầu') newStatus = 'Đang triển khai';
-      else if (newProgress === 0 && proj.status === 'Hoàn thành') newStatus = 'Đang triển khai';
 
       const updatedProject = {
         ...proj,
@@ -3501,8 +3638,6 @@
 
       const newProgress = calculateProgressFromMindmap(stepsMap);
       let newStatus = proj.status;
-      if (newProgress === 100) newStatus = 'Hoàn thành';
-      else if (newProgress > 0 && proj.status === 'Chưa bắt đầu') newStatus = 'Đang triển khai';
 
       const updatedProject = {
         ...proj,
@@ -3570,7 +3705,7 @@
           <div class="space-y-1.5">
             <div class="flex flex-wrap items-center gap-2">
               <span class="px-2.5 py-0.5 rounded-md bg-indigo-500 text-white font-mono text-xs font-bold">${proj.id}</span>
-              <span class="px-2.5 py-0.5 rounded-full bg-white/10 text-indigo-200 text-xs font-semibold">${proj.status}</span>
+              <span class="px-2.5 py-0.5 rounded-full bg-white/10 text-indigo-200 text-xs font-semibold">${normalizeStatus(proj.status)}</span>
               <span class="text-xs text-slate-300">Khách hàng: <strong class="text-white">${proj.customerId} - ${cust.name || ''}</strong></span>
             </div>
             <h3 class="text-lg sm:text-xl font-bold text-white">${proj.name}</h3>
