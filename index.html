@@ -3057,6 +3057,9 @@
       idInput.readOnly = !!p && !isAdminUser();
       idInput.title = p && isAdminUser() ? 'Admin có thể đổi mã dự án' : '';
       updateCodeHint('proj-id', !!p);
+      document.getElementById('proj-renum-wrap').classList.toggle('hidden', !(p && isAdminUser()));
+      document.getElementById('proj-renum-force').checked = false;
+      document.getElementById('proj-renum-mode').value = p ? autoRenumMode(p.id) : 'group';
       document.getElementById('proj-name').value = p ? p.name : '';
       document.getElementById('proj-customer-id').value = p ? p.customerId : appState.customers[0].id;
       if (!p) idInput.value = nextProjectCode(document.getElementById('proj-customer-id').value);
@@ -3106,7 +3109,8 @@
         lesson: document.getElementById('proj-lesson').value.trim()
       };
       if (!obj.mindmapSteps) obj.mindmapSteps = buildDefaultMindmapSteps(0, '');
-      if (renaming) { renameProjectFlow(orig, id, obj); return; }
+      const renum = !!orig && isAdminUser() && document.getElementById('proj-renum-force').checked;
+      if (renaming || renum) { renameProjectFlow(orig, id, obj, document.getElementById('proj-renum-mode').value); return; }
       try {
         await saveRecord('projects', obj);
         closeModal('project-modal');
@@ -3254,6 +3258,7 @@
             <button id="ledger-add-rev" onclick="openEntryModal('revenue')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><i class="fa-solid fa-plus mr-1"></i>Doanh thu</button>
             <button id="ledger-add-cost" onclick="openEntryModal('cost')" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"><i class="fa-solid fa-plus mr-1"></i>Chi phí</button>
             <select id="ledger-f-type" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Thu + Chi</option><option value="revenue">Chỉ doanh thu</option><option value="cost">Chỉ chi phí</option></select>
+            <button id="ledger-normalize" onclick="openNormalizeTrips()" class="hidden px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold" title="Đưa mã chuyến cũ về dạng ATAD0101, ATAD0102…">Chuẩn hóa mã chuyến</button>
             <button id="ledger-assign" onclick="openAssignModal()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold" title="Tích chọn chi phí chưa gán rồi bấm để gán vào doanh thu">Gán chi phí đã chọn</button>
             <select id="ledger-f-asg" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi chi phí</option><option value="no">Chi phí chưa gán</option><option value="yes">Chi phí đã gán</option></select>
             <select id="ledger-f-vat" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi hóa đơn</option><option value="yes">Có hóa đơn VAT</option><option value="no">Không có hóa đơn VAT</option></select>
@@ -3422,6 +3427,7 @@
       const canW = window.hasPermission('edit_project'), canDel = window.hasPermission('delete_project');
       document.getElementById('ledger-title').textContent = `${p.id} · ${p.name}`;
       ['ledger-add-rev', 'ledger-add-cost', 'ledger-assign'].forEach(i => document.getElementById(i).classList.toggle('hidden', !canW));
+      document.getElementById('ledger-normalize').classList.toggle('hidden', !(isAdminUser() && needsNormalize(p.id)));
       const all = projEntries(p.id), rm = revMapOf(all);
       const rev = sumEntries(all, 'revenue'), cost = sumEntries(all, 'cost'), pf = rev - cost;
       const noInv = all.filter(e => e.type === 'cost' && !e.hasVat).reduce((s, e) => s + e.amount, 0);
@@ -3754,20 +3760,45 @@
       return map;
     }
 
-    function projectRenameOps(oldId, newId, projObj) {
-      const map = tripRenameMap(oldId, newId), mp = c => (c && map.has(c)) ? map.get(c) : c;
-      const ops = [{ op: 'set', key: 'projects', obj: { ...projObj, id: newId, previousIds: [...(projObj.previousIds || []), oldId] } }, { op: 'del', key: 'projects', id: oldId }];
-      appState.entries.filter(e => e.projectId === oldId).forEach(e =>
-        ops.push({ op: 'set', key: 'entries', obj: { ...e, projectId: newId, tripCode: mp(e.tripCode) } }));
-      const done = new Set(), who = appState.currentUser ? appState.currentUser.email : '';
-      const noteOf = (oc, nc, base) => (oc === nc || (base || '').includes('Mã cũ:')) ? (base || '') : `Mã cũ: ${oc}${base ? ' · ' + base : ''}`;
-      appState.trips.filter(t => t.projectId === oldId).forEach(t => {
-        const code = mp(t.tripCode); done.add(t.tripCode);
-        ops.push({ op: 'set', key: 'trips', obj: { ...t, projectId: newId, tripCode: code, note: noteOf(t.tripCode, code, t.note), id: tripDocId(newId, code) } });
-        ops.push({ op: 'del', key: 'trips', id: t.id });
+    // Kế hoạch đánh số lại mã chuyến khi đổi mã dự án.
+    // mode 'group': mỗi mã chuyến cũ là một chuyến (đánh số theo ngày sớm nhất); mode 'line': mỗi dòng doanh thu là một chuyến riêng.
+    function autoRenumMode(pid) {
+      const revs = appState.entries.filter(e => e.projectId === pid && e.type === 'revenue');
+      return revs.length > 1 && new Set(revs.map(r => r.tripCode || '')).size === 1 ? 'line' : 'group';
+    }
+    function renumberPlan(oldId, newId, mode) {
+      const es = appState.entries.filter(e => e.projectId === oldId), pad = i => String(i).padStart(2, '0');
+      const byTime = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.createdAtMs || 0) - (b.createdAtMs || 0) || a.id.localeCompare(b.id);
+      const ent = new Map(), trips = [];
+      if (mode === 'line') {
+        es.filter(e => e.type === 'revenue').sort(byTime).forEach((r, i) => { const code = newId + pad(i + 1); ent.set(r.id, { code }); trips.push({ code, old: r.tripCode || '' }); });
+        es.filter(e => e.type !== 'revenue').forEach(c => { const r = c.revenueId && ent.get(c.revenueId); ent.set(c.id, r ? { code: r.code } : { code: '', legacyOld: c.tripCode || '' }); });
+      } else {
+        const map = tripRenameMap(oldId, newId);
+        es.forEach(e => ent.set(e.id, { code: e.tripCode && map.has(e.tripCode) ? map.get(e.tripCode) : e.tripCode }));
+        map.forEach((code, old) => trips.push({ code, old }));
+      }
+      return { ent, trips };
+    }
+
+    function projectRenameOps(oldId, newId, projObj, mode) {
+      mode = mode || autoRenumMode(oldId);
+      const plan = renumberPlan(oldId, newId, mode), same = oldId === newId, who = appState.currentUser ? appState.currentUser.email : '', now = Date.now();
+      const docs = appState.trips.filter(t => t.projectId === oldId);
+      const ops = [{ op: 'set', key: 'projects', obj: same ? { ...projObj } : { ...projObj, id: newId, previousIds: [...(projObj.previousIds || []), oldId] } }];
+      if (!same) ops.push({ op: 'del', key: 'projects', id: oldId });
+      appState.entries.filter(e => e.projectId === oldId).forEach(e => {
+        const v = plan.ent.get(e.id) || { code: e.tripCode }, upd = { ...e, projectId: newId, tripCode: v.code };
+        if (v.legacyOld) upd.note = `${e.note ? e.note + ' · ' : ''}Mã chuyến cũ: ${v.legacyOld}`;
+        ops.push({ op: 'set', key: 'entries', obj: upd });
       });
-      // chuyến chưa có hồ sơ xe/tuyến: tạo hồ sơ nhỏ để còn tra được mã cũ
-      map.forEach((nc, oc) => { if (!done.has(oc) && oc !== nc) ops.push({ op: 'set', key: 'trips', obj: { id: tripDocId(newId, nc), projectId: newId, tripCode: nc, note: `Mã cũ: ${oc}`, updatedBy: who, updatedAtMs: Date.now() } }); });
+      plan.trips.forEach(({ code, old }) => {
+        const base = docs.find(t => t.tripCode === old) || {};
+        const legacy = old && !isStdTrip(oldId, old);
+        ops.push({ op: 'set', key: 'trips', obj: { ...base, id: tripDocId(newId, code), projectId: newId, tripCode: code,
+          route: base.route || (legacy ? old : ''), note: old && old !== code && !(base.note || '').includes('Mã cũ:') ? `Mã cũ: ${old}${base.note ? ' · ' + base.note : ''}` : (base.note || ''), updatedBy: who, updatedAtMs: now } });
+      });
+      docs.forEach(t => ops.push({ op: 'del', key: 'trips', id: t.id }));
       return ops;
     }
     function followProjectRename(oldId, newId) {
@@ -3776,16 +3807,19 @@
       if (typeof detailProjectId !== 'undefined' && detailProjectId === oldId) detailProjectId = newId;
     }
 
-    window.renameProjectFlow = function(oldId, newId, projObj) {
-      if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã dự án.', 'error'); return; }
-      const nE = appState.entries.filter(e => e.projectId === oldId).length, nT = appState.trips.filter(t => t.projectId === oldId).length;
-      const tm = [...tripRenameMap(oldId, newId)].filter(([a, b]) => a !== b), tmTxt = tm.length ? ` Mã chuyến: ${tm.slice(0, 6).map(([a, b]) => a + ' → ' + b).join(', ')}${tm.length > 6 ? ` … (+${tm.length - 6} chuyến)` : ''}.` : '';
-      openConfirmDialog('Đổi mã dự án', `Đổi mã dự án ${oldId} thành ${newId}? Hệ thống sẽ cập nhật ${nE} khoản thu chi và ${nT} thông tin chuyến; các chuyến được đánh số lại theo thứ tự thời gian.${tmTxt}`, async () => {
+    window.renameProjectFlow = function(oldId, newId, projObj, mode) {
+      if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã dự án / đánh số lại chuyến.', 'error'); return; }
+      mode = mode || autoRenumMode(oldId);
+      const same = oldId === newId, plan = renumberPlan(oldId, newId, mode);
+      const nE = appState.entries.filter(e => e.projectId === oldId).length, n = plan.trips.length;
+      const pv = n ? (mode === 'line' ? `${n} dòng doanh thu → ${plan.trips[0].code} … ${plan.trips[n - 1].code} (mỗi dòng một chuyến)` : plan.trips.slice(0, 5).map(t => `${t.old || '(chưa có mã)'} → ${t.code}`).join(', ') + (n > 5 ? ` … (+${n - 5})` : '')) : 'dự án chưa có chuyến nào';
+      const msg = (same ? `Đánh số lại mã chuyến của dự án ${oldId}` : `Đổi mã dự án ${oldId} thành ${newId}`) + `? Cập nhật ${nE} khoản thu chi. Mã chuyến theo thứ tự thời gian: ${pv}.` + (mode === 'line' ? ' Chi phí chưa gán doanh thu sẽ về "Chưa gắn chuyến".' : '');
+      openConfirmDialog(same ? 'Đánh số lại mã chuyến' : 'Đổi mã dự án', msg, async () => {
         try {
-          await applyOps(projectRenameOps(oldId, newId, projObj));
+          await applyOps(projectRenameOps(oldId, newId, projObj, mode));
           followProjectRename(oldId, newId);
           closeModal('project-modal');
-          showToast(`Đã đổi mã dự án ${oldId} → ${newId}.`);
+          showToast(same ? `Đã đánh số lại mã chuyến của ${oldId}.` : `Đã đổi mã dự án ${oldId} → ${newId}.`);
         } catch (err) { reportWriteError(err); }
       });
     };
@@ -3799,7 +3833,7 @@
       const clash = plan.find(x => x.newPid !== x.p.id && appState.projects.some(o => o.id === x.newPid));
       if (clash) { showToast(`Không đổi được: mã dự án ${clash.newPid} đã tồn tại.`, 'error'); return; }
       const changed = plan.filter(x => x.newPid !== x.p.id);
-      const nTrips = changed.reduce((n, x) => n + tripRenameMap(x.p.id, x.newPid).size, 0);
+      const nTrips = changed.reduce((n, x) => n + renumberPlan(x.p.id, x.newPid, autoRenumMode(x.p.id)).trips.length, 0);
       const pv = changed.slice(0, 4).map(x => `${x.p.id} → ${x.newPid}`).join(', ') + (changed.length > 4 ? ` … (+${changed.length - 4})` : '');
       openConfirmDialog('Đổi mã khách hàng', `Đổi mã khách hàng ${oldId} thành ${newId}? ${projs.length} dự án chuyển sang khách hàng mới${cascade && changed.length ? `. Mã dự án: ${pv}. ${nTrips} chuyến được đánh số lại theo thứ tự thời gian (VD: ${newId}0101, ${newId}0102…)` : ' (mã dự án và mã chuyến giữ nguyên)'}.`, async () => {
         try {
@@ -3818,6 +3852,10 @@
     };
 
     // Dòng gợi ý dưới ô Mã: cho biết ai được đổi mã và vì sao ô đang khóa
+    document.getElementById('proj-id').parentElement.insertAdjacentHTML('beforeend', `<div id="proj-renum-wrap" class="hidden mt-2 space-y-1.5 rounded-xl bg-indigo-50/60 border border-indigo-100 p-2.5 text-[11px] text-slate-600">
+      <div>Đổi mã dự án sẽ <b>tự đánh số lại mã chuyến</b> theo thứ tự thời gian (VD: ATAD0101, ATAD0102…).</div>
+      <label class="flex items-start gap-2"><input type="checkbox" id="proj-renum-force" class="mt-0.5" /><span>Đánh số lại mã chuyến ngay cả khi giữ nguyên mã dự án</span></label>
+      <label class="block">Cách đánh số: <select id="proj-renum-mode" class="ml-1 px-2 py-1 border border-slate-300 rounded-lg bg-white"><option value="group">Theo mã chuyến cũ (mỗi mã cũ = 1 chuyến)</option><option value="line">Mỗi dòng doanh thu = 1 chuyến riêng</option></select></label></div>`);
     ['cust-id', 'proj-id'].forEach(id => document.getElementById(id).parentElement.insertAdjacentHTML('beforeend', `<div id="${id}-hint" class="mt-1 text-[11px] text-slate-400"></div>`));
     function updateCodeHint(inputId, editing) {
       const el = document.getElementById(inputId + '-hint'); if (!el) return;
@@ -3833,6 +3871,84 @@
       const orig = document.getElementById('cust-edit-original-id').value;
       document.getElementById('cust-rename-wrap').classList.toggle('hidden', !(orig && isAdminUser() && document.getElementById('cust-id').value.trim().toUpperCase() !== orig));
     });
+
+    // =========================================================================
+    // 12F. CHUẨN HÓA MÃ CHUYẾN CŨ → ATAD0101, ATAD0102… (Admin)
+    // =========================================================================
+    const escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const isStdTrip = (pid, c) => !!c && new RegExp('^' + escRe(pid) + '\\d+$').test(c);
+
+    function normalizePlan(pid, mode) {
+      const es = projEntries(pid), docs = (appState.trips || []).filter(t => t.projectId === pid), std = c => isStdTrip(pid, c);
+      const padn = n => String(n).padStart(2, '0'), who = appState.currentUser ? appState.currentUser.email : '';
+      let max = 0; projectTripCodes(pid).forEach(c => { if (std(c)) max = Math.max(max, parseInt(c.slice(pid.length), 10)); });
+      const byTime = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.createdAtMs || 0) - (b.createdAtMs || 0) || a.id.localeCompare(b.id);
+      const entMap = new Map(), newDocs = new Map(), oldDocInfo = c => docs.find(t => t.tripCode === c) || {};
+      const addDoc = (code, oldCode) => {
+        const o = oldDocInfo(oldCode);
+        newDocs.set(code, { ...o, id: tripDocId(pid, code), projectId: pid, tripCode: code, route: o.route || oldCode || '', note: oldCode ? `Mã cũ: ${oldCode}${o.note ? ' · ' + o.note : ''}` : (o.note || ''), updatedBy: who, updatedAtMs: Date.now() });
+      };
+      const preview = [];
+      if (mode === 'line') {
+        const revs = es.filter(e => e.type === 'revenue' && !std(e.tripCode)).sort(byTime);
+        revs.forEach(r => { const code = pid + padn(++max); entMap.set(r.id, { code, old: r.tripCode || '' }); addDoc(code, r.tripCode || ''); preview.push([r.tripCode || '(chưa có mã)', code]); });
+        es.filter(e => e.type === 'cost' && !std(e.tripCode)).forEach(c => {
+          const r = c.revenueId && entMap.get(c.revenueId);
+          entMap.set(c.id, r ? { code: r.code, old: c.tripCode || '' } : { code: '', old: c.tripCode || '', legacy: true });
+        });
+      } else {
+        const first = {};
+        es.filter(e => e.tripCode && !std(e.tripCode)).forEach(e => { const k = e; if (!(e.tripCode in first) || byTime(k, first[e.tripCode]) < 0) first[e.tripCode] = k; });
+        const map = new Map(); Object.keys(first).sort((a, b) => byTime(first[a], first[b])).forEach(c => { const code = pid + padn(++max); map.set(c, code); addDoc(code, c); preview.push([c, code]); });
+        es.filter(e => map.has(e.tripCode)).forEach(e => entMap.set(e.id, { code: map.get(e.tripCode), old: e.tripCode }));
+      }
+      const dels = docs.filter(t => !std(t.tripCode)).map(t => t.id);
+      return { entMap, newDocs, dels, preview };
+    }
+    function needsNormalize(pid) {
+      return projEntries(pid).some(e => (e.tripCode && !isStdTrip(pid, e.tripCode)) || (e.type === 'revenue' && !e.tripCode));
+    }
+
+    document.body.insertAdjacentHTML('beforeend', `
+    <div id="normalize-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 modal-backdrop">
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-5 space-y-3 text-sm max-h-[94vh] overflow-y-auto">
+        <h3 class="font-bold text-slate-800">Chuẩn hóa mã chuyến</h3>
+        <p class="text-xs text-slate-500">Đưa mã chuyến cũ về dạng liền nhau <b>mã dự án + số thứ tự</b> (ví dụ ATAD0101). Mã cũ được giữ lại trong ghi chú và tuyến đường của chuyến.</p>
+        <label class="flex items-start gap-2 p-3 rounded-xl border border-slate-200 cursor-pointer"><input type="radio" name="nm-mode" value="line" checked class="mt-1" onchange="renderNormalizePreview()" /><span><b>Mỗi dòng doanh thu là một chuyến riêng</b><span class="block text-xs text-slate-500">Đánh số theo ngày: dòng sớm nhất là 01. Chi phí đã gán theo chuyến của doanh thu; chi phí chưa gán chuyển về "Chưa gắn chuyến" để bạn gán lại.</span></span></label>
+        <label class="flex items-start gap-2 p-3 rounded-xl border border-slate-200 cursor-pointer"><input type="radio" name="nm-mode" value="group" class="mt-1" onchange="renderNormalizePreview()" /><span><b>Gộp theo mã chuyến cũ</b><span class="block text-xs text-slate-500">Mỗi mã cũ khác nhau thành một chuyến, đánh số theo ngày sớm nhất của mã đó.</span></span></label>
+        <div id="nm-preview" class="text-xs bg-slate-50 rounded-xl p-3 text-slate-600"></div>
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal('normalize-modal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">Hủy</button><button type="button" onclick="applyNormalize()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Chuẩn hóa</button></div>
+      </div>
+    </div>`);
+
+    const nmMode = () => (document.querySelector('input[name="nm-mode"]:checked') || {}).value || 'line';
+    window.openNormalizeTrips = function() {
+      if (!isAdminUser()) { showToast('Chỉ Admin mới được chuẩn hóa mã chuyến.', 'error'); return; }
+      document.querySelector('input[name="nm-mode"][value="line"]').checked = true;
+      renderNormalizePreview(); openModal('normalize-modal');
+    };
+    window.renderNormalizePreview = function() {
+      const pl = normalizePlan(ledgerProjectId, nmMode()), n = pl.preview.length;
+      const ex = pl.preview.slice(0, 4).map(([o, c]) => `<div><span class="text-slate-400">${escapeHtmlText(o)}</span> → <b>${escapeHtmlText(c)}</b></div>`).join('');
+      document.getElementById('nm-preview').innerHTML = n ? `<div class="mb-1 font-semibold">${n} chuyến sẽ được tạo: ${escapeHtmlText(pl.preview[0][1])} … ${escapeHtmlText(pl.preview[n - 1][1])}</div>${ex}${n > 4 ? `<div class="text-slate-400">… và ${n - 4} chuyến nữa</div>` : ''}<div class="mt-1">${pl.entMap.size} khoản thu chi sẽ được cập nhật.</div>` : 'Không có mã chuyến nào cần chuẩn hóa.';
+    };
+    window.applyNormalize = async function() {
+      if (!isAdminUser()) return;
+      const pid = ledgerProjectId, pl = normalizePlan(pid, nmMode());
+      if (!pl.preview.length) { closeModal('normalize-modal'); return; }
+      const who = appState.currentUser ? appState.currentUser.email : '', now = Date.now(), ops = [];
+      pl.entMap.forEach((v, id) => {
+        const e = appState.entries.find(x => x.id === id); if (!e) return;
+        const upd = { ...e, tripCode: v.code, updatedBy: who, updatedAtMs: now };
+        if (v.legacy && v.old) upd.note = `${e.note ? e.note + ' · ' : ''}Mã chuyến cũ: ${v.old}`;
+        if (v.legacy) upd.revenueId = '';
+        ops.push({ op: 'set', key: 'entries', obj: upd });
+      });
+      pl.newDocs.forEach(d => ops.push({ op: 'set', key: 'trips', obj: d }));
+      pl.dels.forEach(id => ops.push({ op: 'del', key: 'trips', id }));
+      try { await applyOps(ops); closeModal('normalize-modal'); showToast(`Đã chuẩn hóa ${pl.preview.length} mã chuyến (${pl.preview[0][1]} … ${pl.preview[pl.preview.length - 1][1]}).`); renderLedger(); }
+      catch (err) { reportWriteError(err); }
+    };
 
     function refreshAllViews() {
       applyUIPermissions();
