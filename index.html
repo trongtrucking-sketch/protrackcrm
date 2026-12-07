@@ -3674,7 +3674,6 @@
     // 12E. ADMIN ĐỔI MÃ KHÁCH HÀNG / MÃ DỰ ÁN (TỰ CẬP NHẬT DỮ LIỆU LIÊN QUAN)
     // =========================================================================
     function isAdminUser() { return window.hasPermission('manage_users'); }
-    const remapCode = (code, oldP, newP) => (code && code.startsWith(oldP)) ? newP + code.slice(oldP.length) : code;
 
     // ops: [{op:'set', key, obj} | {op:'del', key, id}] — ghi tất cả bản mới trước, xóa bản cũ sau
     async function applyOps(ops) {
@@ -3698,16 +3697,36 @@
       }
     }
 
-    // Đổi mã dự án: dự án + sổ thu chi + thông tin chuyến; mã chuyến có tiền tố mã dự án cũ được đổi theo
+    // Quy tắc mã chuyến = mã dự án + số thứ tự 2 chữ số (ATAD01 → ATAD0101, ATAD0102…)
+    // Khi đổi mã dự án: chuyến đúng quy tắc giữ số thứ tự và đổi tiền tố; chuyến đặt tên tự do được đánh số tiếp theo thứ tự thời gian.
+    function tripRenameMap(oldId, newId) {
+      const esc = oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = new RegExp('^' + esc + '(\\d+)$');
+      const es = appState.entries.filter(e => e.projectId === oldId), docs = appState.trips.filter(t => t.projectId === oldId);
+      const first = {};
+      es.forEach(e => { if (e.tripCode) { const k = (e.date || '9999') + String(e.createdAtMs || 0).padStart(15, '0'); if (!(e.tripCode in first) || k < first[e.tripCode]) first[e.tripCode] = k; } });
+      docs.forEach(t => { if (t.tripCode && !(t.tripCode in first)) first[t.tripCode] = '9999' + String(t.updatedAtMs || 0).padStart(15, '0'); });
+      const codes = Object.keys(first), map = new Map(), pad = n => String(n).padStart(2, '0');
+      let max = 0;
+      codes.forEach(c => { const m = c.match(re); if (m) { const n = parseInt(m[1], 10); max = Math.max(max, n); map.set(c, newId + pad(n)); } });
+      codes.filter(c => !re.test(c)).sort((a, b) => first[a].localeCompare(first[b]) || a.localeCompare(b)).forEach(c => map.set(c, newId + pad(++max)));
+      return map;
+    }
+
     function projectRenameOps(oldId, newId, projObj) {
+      const map = tripRenameMap(oldId, newId), mp = c => (c && map.has(c)) ? map.get(c) : c;
       const ops = [{ op: 'set', key: 'projects', obj: { ...projObj, id: newId } }, { op: 'del', key: 'projects', id: oldId }];
       appState.entries.filter(e => e.projectId === oldId).forEach(e =>
-        ops.push({ op: 'set', key: 'entries', obj: { ...e, projectId: newId, tripCode: remapCode(e.tripCode, oldId, newId) } }));
+        ops.push({ op: 'set', key: 'entries', obj: { ...e, projectId: newId, tripCode: mp(e.tripCode) } }));
+      const done = new Set();
       appState.trips.filter(t => t.projectId === oldId).forEach(t => {
-        const code = remapCode(t.tripCode, oldId, newId);
-        ops.push({ op: 'set', key: 'trips', obj: { ...t, projectId: newId, tripCode: code, id: tripDocId(newId, code) } });
+        const code = mp(t.tripCode); done.add(t.tripCode);
+        const renamedFree = code !== t.tripCode && !t.tripCode.startsWith(oldId);
+        const note = renamedFree && !(t.note || '').includes('Mã cũ:') ? `Mã cũ: ${t.tripCode}${t.note ? ' · ' + t.note : ''}` : t.note;
+        ops.push({ op: 'set', key: 'trips', obj: { ...t, projectId: newId, tripCode: code, note, id: tripDocId(newId, code) } });
         ops.push({ op: 'del', key: 'trips', id: t.id });
       });
+      // chuyến đặt tên tự do chưa có hồ sơ xe: tạo hồ sơ để không mất mã cũ
+      map.forEach((nc, oc) => { if (!done.has(oc) && !oc.startsWith(oldId)) ops.push({ op: 'set', key: 'trips', obj: { id: tripDocId(newId, nc), projectId: newId, tripCode: nc, note: `Mã cũ: ${oc}`, updatedBy: appState.currentUser ? appState.currentUser.email : '', updatedAtMs: Date.now() } }); });
       return ops;
     }
     function followProjectRename(oldId, newId) {
@@ -3719,7 +3738,8 @@
     window.renameProjectFlow = function(oldId, newId, projObj) {
       if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã dự án.', 'error'); return; }
       const nE = appState.entries.filter(e => e.projectId === oldId).length, nT = appState.trips.filter(t => t.projectId === oldId).length;
-      openConfirmDialog('Đổi mã dự án', `Đổi mã dự án ${oldId} thành ${newId}? Hệ thống sẽ cập nhật ${nE} khoản thu chi và ${nT} thông tin chuyến, mã chuyến bắt đầu bằng ${oldId} sẽ đổi thành ${newId}…`, async () => {
+      const tm = [...tripRenameMap(oldId, newId)].filter(([a, b]) => a !== b), tmTxt = tm.length ? ` Mã chuyến: ${tm.slice(0, 6).map(([a, b]) => a + ' → ' + b).join(', ')}${tm.length > 6 ? ` … (+${tm.length - 6} chuyến)` : ''}.` : '';
+      openConfirmDialog('Đổi mã dự án', `Đổi mã dự án ${oldId} thành ${newId}? Hệ thống sẽ cập nhật ${nE} khoản thu chi và ${nT} thông tin chuyến.${tmTxt}`, async () => {
         try {
           await applyOps(projectRenameOps(oldId, newId, projObj));
           followProjectRename(oldId, newId);
