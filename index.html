@@ -3263,7 +3263,7 @@
           <div class="overflow-x-auto border border-slate-200 rounded-xl">
             <table class="w-full text-left text-xs">
               <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr>
-                <th class="py-2.5 px-3">Ngày</th><th class="py-2.5 px-3">Chuyến</th><th class="py-2.5 px-3">Hạng mục</th><th class="py-2.5 px-3">Đối tác</th>
+                <th class="py-2.5 px-3">Ngày</th><th class="py-2.5 px-3">Mã chuyến / Tuyến</th><th class="py-2.5 px-3">Hạng mục</th><th class="py-2.5 px-3">Đối tác</th>
                 <th class="py-2.5 px-3">Diễn giải / Lý do phát sinh</th><th class="py-2.5 px-3 text-right">Số tiền</th><th class="py-2.5 px-3">Hóa đơn VAT</th><th class="py-2.5 px-3"></th></tr></thead>
               <tbody id="ledger-body" class="divide-y divide-slate-100"></tbody>
             </table>
@@ -3278,7 +3278,11 @@
           <div id="en-audit" class="text-[11px] text-slate-400 empty:hidden"></div><input type="hidden" id="en-id" /><label class="block"><span class="text-xs font-semibold text-slate-600">Loại</span><select id="en-type" onchange="onEntryTypeChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"><option value="revenue">Doanh thu</option><option value="cost">Chi phí</option></select></label>
           <div class="grid grid-cols-2 gap-3">
             <label class="block"><span class="text-xs font-semibold text-slate-600">Ngày *</span><input type="date" id="en-date" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
-            <label class="block"><span class="text-xs font-semibold text-slate-600">Chuyến hàng</span><div class="flex gap-1 mt-1"><input id="en-trip" list="trip-list" placeholder="VD: ATAD0101" class="w-full min-w-0 px-3 py-2 border border-slate-300 rounded-xl" /><button type="button" onclick="fillNextTripCode()" title="Tạo mã chuyến mới theo quy tắc: mã dự án + số thứ tự" class="px-2 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-bold shrink-0">Mã mới</button><button type="button" onclick="openTripModal(document.getElementById('en-trip').value)" title="Nhập tuyến, biển số xe, loại xe, tài xế của chuyến" class="px-2 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-bold shrink-0">Xe / tuyến</button></div><datalist id="trip-list"></datalist></label>
+            <label class="block"><span class="text-xs font-semibold text-slate-600">Mã chuyến (tự động)</span><select id="en-trip-sel" onchange="onTripSelChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select><input type="hidden" id="en-trip" /></label>
+          </div>
+          <div id="en-route-wrap" class="hidden rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-1">
+            <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường của chuyến (nhập tự do)</span><input id="en-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+            <button type="button" onclick="openTripModal(document.getElementById('en-trip').value)" class="text-[11px] font-bold text-indigo-700 hover:underline">Biển số xe, loại xe, tài xế của chuyến…</button>
           </div>
           <label id="en-rev-wrap" class="block hidden"><span class="text-xs font-semibold text-slate-600">Gán vào doanh thu (chuyến hàng)</span><select id="en-rev" onchange="onEntryRevChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục *</span><select id="en-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
@@ -3342,7 +3346,7 @@
       <form id="trip-form" onsubmit="saveTrip(event)" class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 text-sm max-h-[94vh] overflow-y-auto">
         <h3 class="font-bold text-slate-800">Thông tin chuyến hàng</h3>
         <label class="block"><span class="text-xs font-semibold text-slate-600">Mã chuyến</span><input id="tr-code" readonly class="w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl bg-slate-100 font-mono" /></label>
-        <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến vận chuyển (điểm đi → điểm đến)</span><input id="tr-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường (nhập tự do)</span><input id="tr-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
         <div class="grid grid-cols-2 gap-3">
           <label class="block"><span class="text-xs font-semibold text-slate-600">Biển số xe</span><input id="tr-plate" placeholder="VD: 29H-123.45" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Loại xe</span><input id="tr-vtype" list="veh-types" placeholder="Chọn hoặc nhập" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /><datalist id="veh-types"><option value="Đầu kéo + sơ mi rơ moóc"></option><option value="Xe tải thùng"></option><option value="Xe cẩu"></option><option value="Xe nâng hạ / Modular"></option><option value="Xe siêu trường siêu trọng"></option><option value="Xe bồn"></option><option value="Xe thuê ngoài"></option></datalist></label>
@@ -3383,10 +3387,32 @@
       return String(max + 1).padStart(2, '0');
     }
     window.nextProjectCode = cid => cid ? cid + nextSeq(cid, appState.projects.map(p => p.id)) : '';
-    window.fillNextTripCode = function() {
-      const t = document.getElementById('en-trip'); if (t.readOnly) return;
-      t.value = ledgerProjectId + nextSeq(ledgerProjectId, projEntries(ledgerProjectId).map(e => e.tripCode));
+    // Mã chuyến do hệ thống đặt (mã dự án + số thứ tự); tuyến đường là thông tin riêng, nhập tự do
+    function projectTripCodes(pid) {
+      return [...new Set([...projEntries(pid).map(e => e.tripCode), ...(appState.trips || []).filter(t => t.projectId === pid).map(t => t.tripCode)].filter(Boolean))].sort();
+    }
+    function nextTripCode(pid) { return pid + nextSeq(pid, projectTripCodes(pid)); }
+    function populateTripSelect(selected) {
+      const pid = ledgerProjectId, sel = document.getElementById('en-trip-sel'), codes = projectTripCodes(pid);
+      if (selected && !codes.includes(selected)) codes.push(selected);
+      sel.innerHTML = '<option value="">— Chưa gắn chuyến (chi phí chung) —</option>' +
+        codes.map(c => { const r = (tripInfo(pid, c) || {}).route; return `<option value="${escapeHtmlText(c)}">${escapeHtmlText(c)}${r ? ' · ' + escapeHtmlText(r) : ''}</option>`; }).join('') +
+        `<option value="__new__">＋ Tạo chuyến mới (${escapeHtmlText(nextTripCode(pid))})</option>`;
+      sel.value = selected || '';
+      document.getElementById('en-trip').value = selected || '';
+      syncRouteField();
+    }
+    window.onTripSelChange = function() {
+      const v = document.getElementById('en-trip-sel').value;
+      document.getElementById('en-trip').value = v === '__new__' ? nextTripCode(ledgerProjectId) : v;
+      syncRouteField(true);
     };
+    function syncRouteField(fromChange) {
+      const code = document.getElementById('en-trip').value, wrap = document.getElementById('en-route-wrap');
+      const locked = document.getElementById('en-trip-sel').disabled;
+      wrap.classList.toggle('hidden', !code || locked);
+      if (code && !locked) document.getElementById('en-route').value = (tripInfo(ledgerProjectId, code) || {}).route || '';
+    }
     function revOptionLabel(e) { return `${e.tripCode || '(không chuyến)'} · ${e.category} · ${fmtDateVN(e.date)} · ${formatShortCurrency(e.amount)}`; }
 
     window.renderLedger = function() {
@@ -3417,7 +3443,7 @@
       (appState.trips || []).filter(t => t.projectId === p.id).forEach(t => { if (!(t.tripCode in trips)) trips[t.tripCode] = { r: 0, c: 0, n: 0 }; });
       const keys = Object.keys(trips).sort();
       document.getElementById('ledger-trips').innerHTML = keys.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-xs text-left">
-        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr><th class="py-2 px-3">Chuyến hàng</th><th class="py-2 px-3">Tuyến</th><th class="py-2 px-3">Xe</th><th class="py-2 px-3">Tài xế</th><th class="py-2 px-3 text-right">Doanh thu</th><th class="py-2 px-3 text-right">Chi phí</th><th class="py-2 px-3 text-right">Lợi nhuận</th><th class="py-2 px-3 text-right">Số khoản</th><th class="py-2 px-3"></th></tr></thead>
+        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr><th class="py-2 px-3">Mã chuyến</th><th class="py-2 px-3">Tuyến đường</th><th class="py-2 px-3">Xe</th><th class="py-2 px-3">Tài xế</th><th class="py-2 px-3 text-right">Doanh thu</th><th class="py-2 px-3 text-right">Chi phí</th><th class="py-2 px-3 text-right">Lợi nhuận</th><th class="py-2 px-3 text-right">Số khoản</th><th class="py-2 px-3"></th></tr></thead>
         <tbody class="divide-y divide-slate-100">${keys.map(k => { const ti = tripInfo(p.id, k) || {}; return `<tr class="hover:bg-slate-50 cursor-pointer" data-trip="${escapeHtmlText(k)}" onclick="filterLedgerTrip(this.dataset.trip)"><td class="py-2 px-3 font-semibold text-slate-700">${k ? escapeHtmlText(k) : '<span class="text-slate-400">Chưa gắn chuyến</span>'}</td><td class="py-2 px-3 text-slate-600 max-w-[200px]">${escapeHtmlText(ti.route || '—')}</td><td class="py-2 px-3 text-slate-600 whitespace-nowrap">${escapeHtmlText([ti.plate, ti.vehicleType].filter(Boolean).join(' · ') || '—')}</td><td class="py-2 px-3 text-slate-600">${escapeHtmlText(ti.driver || '—')}</td><td class="py-2 px-3 text-right text-emerald-700">${formatShortCurrency(trips[k].r)}</td><td class="py-2 px-3 text-right text-rose-700">${formatShortCurrency(trips[k].c)}</td><td class="py-2 px-3 text-right font-bold ${profitColor(trips[k].r - trips[k].c)}">${formatShortCurrency(trips[k].r - trips[k].c)}</td><td class="py-2 px-3 text-right">${trips[k].n}</td><td class="py-2 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${canW && k ? `<button data-trip="${escapeHtmlText(k)}" onclick="openTripModal(this.dataset.trip)" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Xe / tuyến</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '';
 
       const ft = document.getElementById('ledger-f-type').value, fv = document.getElementById('ledger-f-vat').value, fa = document.getElementById('ledger-f-asg').value, q = document.getElementById('ledger-f-q').value.trim().toLowerCase();
@@ -3434,7 +3460,7 @@
         let sub = '';
         if (isRev) { const lc = all.filter(c => c.type === 'cost' && c.revenueId === e.id).reduce((s, c) => s + c.amount, 0); sub = `<div class="text-[10px] font-normal text-slate-500">CP gán ${formatShortCurrency(lc)} · LN <span class="${profitColor(e.amount - lc)}">${formatShortCurrency(e.amount - lc)}</span></div>`; }
         const tcode = entryTrip(e, rm), ti = tcode ? tripInfo(p.id, tcode) : null;
-        const tripCell = `<span ${ti ? `title="${escapeHtmlText([ti.route, ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}"` : ''}>${escapeHtmlText(tcode || '—')}</span>` + (isRev ? '' : asg ? ` <span class="text-slate-400" title="Đã gán vào: ${escapeHtmlText(revOptionLabel(rm[e.revenueId]))}">↳</span>` : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gán</span>');
+        const tripCell = `<span class="font-semibold text-slate-700">${escapeHtmlText(tcode || '—')}</span>${ti && ti.route ? `<div class="text-[10px] text-slate-400 max-w-[190px]" title="${escapeHtmlText([ti.route, ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}">${escapeHtmlText(ti.route)}</div>` : ''}` + (isRev ? '' : asg ? ` <span class="text-slate-400" title="Đã gán vào: ${escapeHtmlText(revOptionLabel(rm[e.revenueId]))}">↳</span>` : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gán</span>');
         return `<tr class="hover:bg-slate-50/80 align-top ${canW ? 'cursor-pointer' : ''}" ${canW ? `onclick="openEntryModal('${e.type}','${idq}')" title="Bấm để sửa dòng này"` : ''}>
           <td class="py-2.5 px-3 whitespace-nowrap">${canW && !isRev && !asg ? `<input type="checkbox" class="ledger-sel mr-1" data-id="${idq}" onclick="event.stopPropagation()" title="Chọn để gán doanh thu" />` : ''}${fmtDateVN(e.date)}</td>
           <td class="py-2.5 px-3">${tripCell}</td>
@@ -3488,10 +3514,15 @@
     };
 
     window.onEntryRevChange = function() {
-      const rid = document.getElementById('en-rev').value, t = document.getElementById('en-trip');
+      const rid = document.getElementById('en-rev').value, sel = document.getElementById('en-trip-sel');
       const r = rid ? appState.entries.find(e => e.id === rid) : null;
-      t.readOnly = !!r; t.classList.toggle('bg-slate-100', !!r);
-      if (r) t.value = r.tripCode || '';
+      if (r) {
+        const code = r.tripCode || '';
+        if (code && ![...sel.options].some(o => o.value === code)) sel.insertAdjacentHTML('afterbegin', `<option value="${escapeHtmlText(code)}">${escapeHtmlText(code)}</option>`);
+        sel.value = code; document.getElementById('en-trip').value = code;
+      }
+      sel.disabled = !!r;
+      syncRouteField();
     };
 
     window.filterLedgerTrip = function(k) { document.getElementById('ledger-f-q').value = k; renderLedger(); };
@@ -3518,10 +3549,10 @@
       document.getElementById('en-id').value = e ? e.id : '';
       document.getElementById('en-type').value = type;
       onEntryTypeChange();
-      document.getElementById('trip-list').innerHTML = [...new Set(projEntries(ledgerProjectId).map(x => x.tripCode).filter(Boolean))].map(c => `<option value="${escapeHtmlText(c)}">`).join('');
+      populateTripSelect(e ? (e.tripCode || '') : '');
       document.getElementById('en-date').value = e ? e.date : todayStr();
       if (e) {
-        document.getElementById('en-trip').value = e.tripCode || ''; document.getElementById('en-cat').value = e.category;
+        document.getElementById('en-cat').value = e.category;
         document.getElementById('en-partner').value = e.partner || ''; document.getElementById('en-amount').value = e.amount;
         document.getElementById('en-rev').value = (e.type === 'cost' && e.revenueId && appState.entries.some(x => x.id === e.revenueId)) ? e.revenueId : ''; onEntryRevChange();
         document.getElementById('en-vat').value = e.hasVat ? 'yes' : 'no';
@@ -3548,6 +3579,14 @@
       const rate = g('en-rate');
       const now = Date.now(), who = appState.currentUser ? appState.currentUser.email : '';
       const revLink = g('en-type') === 'cost' && g('en-rev') ? appState.entries.find(x => x.id === g('en-rev')) : null;
+      const tcode = revLink ? '' : g('en-trip');
+      if (tcode) {
+        const ti = tripInfo(ledgerProjectId, tcode), route = g('en-route');
+        if ((ti && (ti.route || '') !== route) || (!ti && route)) {
+          try { await saveRecord('trips', { ...(ti || {}), id: tripDocId(ledgerProjectId, tcode), projectId: ledgerProjectId, tripCode: tcode, route, updatedBy: appState.currentUser ? appState.currentUser.email : '', updatedAtMs: Date.now() }); }
+          catch (err) { reportWriteError(err); return; }
+        }
+      }
       const obj = {
         ...(old || {}),
         id: old ? old.id : 'E' + now + Math.random().toString(36).slice(2, 6),
@@ -3575,7 +3614,7 @@
     window.exportLedgerCSV = function() {
       const es = projEntries(ledgerProjectId).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-      const head = ['Mã DA', 'Ngày', 'Chuyến hàng', 'Loại', 'Hạng mục', 'Đối tác', 'Số tiền', 'Có HĐ VAT', 'Thuế suất', 'Tiền VAT', 'Số HĐ', 'Phát sinh ngoài dự toán', 'Lý do phát sinh', 'Ghi chú', 'Link chứng từ', 'Gán doanh thu', 'Tuyến', 'Biển số xe', 'Loại xe', 'Tài xế'];
+      const head = ['Mã DA', 'Ngày', 'Mã chuyến', 'Loại', 'Hạng mục', 'Đối tác', 'Số tiền', 'Có HĐ VAT', 'Thuế suất', 'Tiền VAT', 'Số HĐ', 'Phát sinh ngoài dự toán', 'Lý do phát sinh', 'Ghi chú', 'Link chứng từ', 'Gán doanh thu', 'Tuyến', 'Biển số xe', 'Loại xe', 'Tài xế'];
       const rm = revMapOf(projEntries(ledgerProjectId));
       const rows = es.map(e => [e.projectId, e.date, entryTrip(e, rm), e.type === 'revenue' ? 'Doanh thu' : 'Chi phí', e.category, e.partner, e.amount,
         e.hasVat ? 'Có' : 'Không', e.hasVat ? (e.vatRate == null ? 'KCT' : e.vatRate + '%') : '', entryVat(e), e.invoiceNo, e.unplanned ? 'Có' : '', e.reason, e.note, e.docLink, e.type === 'cost' ? (isAssigned(e, rm) ? 'Đã gán' : 'Chưa gán') : '', ...tripCols(entryTrip(e, rm))].map(q).join(','));
@@ -3677,7 +3716,8 @@
 
     // ops: [{op:'set', key, obj} | {op:'del', key, id}] — ghi tất cả bản mới trước, xóa bản cũ sau
     async function applyOps(ops) {
-      ops = [...ops.filter(o => o.op === 'set'), ...ops.filter(o => o.op === 'del')];
+      const sets = ops.filter(o => o.op === 'set'), written = new Set(sets.map(o => o.key + '/' + o.obj.id));
+      ops = [...sets, ...ops.filter(o => o.op === 'del' && !written.has(o.key + '/' + o.id))];
       if (firebaseReady && db && auth.currentUser) {
         for (let i = 0; i < ops.length; i += 400) {
           const b = writeBatch(db);
@@ -3697,36 +3737,37 @@
       }
     }
 
-    // Quy tắc mã chuyến = mã dự án + số thứ tự 2 chữ số (ATAD01 → ATAD0101, ATAD0102…)
-    // Khi đổi mã dự án: chuyến đúng quy tắc giữ số thứ tự và đổi tiền tố; chuyến đặt tên tự do được đánh số tiếp theo thứ tự thời gian.
+    // Quy tắc: mã chuyến = mã dự án + số thứ tự theo THỜI GIAN (ATAD01 → ATAD0101, ATAD0102, …).
+    // Khi đổi mã dự án, tất cả chuyến được đánh số lại liên tục theo ngày phát sinh doanh thu đầu tiên của chuyến.
     function tripRenameMap(oldId, newId) {
-      const esc = oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), re = new RegExp('^' + esc + '(\\d+)$');
-      const es = appState.entries.filter(e => e.projectId === oldId), docs = appState.trips.filter(t => t.projectId === oldId);
-      const first = {};
-      es.forEach(e => { if (e.tripCode) { const k = (e.date || '9999') + String(e.createdAtMs || 0).padStart(15, '0'); if (!(e.tripCode in first) || k < first[e.tripCode]) first[e.tripCode] = k; } });
-      docs.forEach(t => { if (t.tripCode && !(t.tripCode in first)) first[t.tripCode] = '9999' + String(t.updatedAtMs || 0).padStart(15, '0'); });
-      const codes = Object.keys(first), map = new Map(), pad = n => String(n).padStart(2, '0');
-      let max = 0;
-      codes.forEach(c => { const m = c.match(re); if (m) { const n = parseInt(m[1], 10); max = Math.max(max, n); map.set(c, newId + pad(n)); } });
-      codes.filter(c => !re.test(c)).sort((a, b) => first[a].localeCompare(first[b]) || a.localeCompare(b)).forEach(c => map.set(c, newId + pad(++max)));
+      const SENT = '9999-99-99', info = {};
+      appState.entries.filter(e => e.projectId === oldId && e.tripCode).forEach(e => {
+        const i = info[e.tripCode] = info[e.tripCode] || { rev: SENT, all: SENT, c: Infinity }, d = e.date || SENT;
+        if (e.type === 'revenue' && d < i.rev) i.rev = d;
+        if (d < i.all) i.all = d;
+        i.c = Math.min(i.c, e.createdAtMs || Infinity);
+      });
+      appState.trips.filter(t => t.projectId === oldId && t.tripCode && !(t.tripCode in info)).forEach(t => { info[t.tripCode] = { rev: SENT, all: SENT, c: t.updatedAtMs || Infinity }; });
+      const when = c => info[c].rev !== SENT ? info[c].rev : info[c].all;
+      const codes = Object.keys(info).sort((a, b) => when(a).localeCompare(when(b)) || (info[a].c - info[b].c) || a.localeCompare(b));
+      const map = new Map(); codes.forEach((c, i) => map.set(c, newId + String(i + 1).padStart(2, '0')));
       return map;
     }
 
     function projectRenameOps(oldId, newId, projObj) {
       const map = tripRenameMap(oldId, newId), mp = c => (c && map.has(c)) ? map.get(c) : c;
-      const ops = [{ op: 'set', key: 'projects', obj: { ...projObj, id: newId } }, { op: 'del', key: 'projects', id: oldId }];
+      const ops = [{ op: 'set', key: 'projects', obj: { ...projObj, id: newId, previousIds: [...(projObj.previousIds || []), oldId] } }, { op: 'del', key: 'projects', id: oldId }];
       appState.entries.filter(e => e.projectId === oldId).forEach(e =>
         ops.push({ op: 'set', key: 'entries', obj: { ...e, projectId: newId, tripCode: mp(e.tripCode) } }));
-      const done = new Set();
+      const done = new Set(), who = appState.currentUser ? appState.currentUser.email : '';
+      const noteOf = (oc, nc, base) => (oc === nc || (base || '').includes('Mã cũ:')) ? (base || '') : `Mã cũ: ${oc}${base ? ' · ' + base : ''}`;
       appState.trips.filter(t => t.projectId === oldId).forEach(t => {
         const code = mp(t.tripCode); done.add(t.tripCode);
-        const renamedFree = code !== t.tripCode && !t.tripCode.startsWith(oldId);
-        const note = renamedFree && !(t.note || '').includes('Mã cũ:') ? `Mã cũ: ${t.tripCode}${t.note ? ' · ' + t.note : ''}` : t.note;
-        ops.push({ op: 'set', key: 'trips', obj: { ...t, projectId: newId, tripCode: code, note, id: tripDocId(newId, code) } });
+        ops.push({ op: 'set', key: 'trips', obj: { ...t, projectId: newId, tripCode: code, note: noteOf(t.tripCode, code, t.note), id: tripDocId(newId, code) } });
         ops.push({ op: 'del', key: 'trips', id: t.id });
       });
-      // chuyến đặt tên tự do chưa có hồ sơ xe: tạo hồ sơ để không mất mã cũ
-      map.forEach((nc, oc) => { if (!done.has(oc) && !oc.startsWith(oldId)) ops.push({ op: 'set', key: 'trips', obj: { id: tripDocId(newId, nc), projectId: newId, tripCode: nc, note: `Mã cũ: ${oc}`, updatedBy: appState.currentUser ? appState.currentUser.email : '', updatedAtMs: Date.now() } }); });
+      // chuyến chưa có hồ sơ xe/tuyến: tạo hồ sơ nhỏ để còn tra được mã cũ
+      map.forEach((nc, oc) => { if (!done.has(oc) && oc !== nc) ops.push({ op: 'set', key: 'trips', obj: { id: tripDocId(newId, nc), projectId: newId, tripCode: nc, note: `Mã cũ: ${oc}`, updatedBy: who, updatedAtMs: Date.now() } }); });
       return ops;
     }
     function followProjectRename(oldId, newId) {
@@ -3739,7 +3780,7 @@
       if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã dự án.', 'error'); return; }
       const nE = appState.entries.filter(e => e.projectId === oldId).length, nT = appState.trips.filter(t => t.projectId === oldId).length;
       const tm = [...tripRenameMap(oldId, newId)].filter(([a, b]) => a !== b), tmTxt = tm.length ? ` Mã chuyến: ${tm.slice(0, 6).map(([a, b]) => a + ' → ' + b).join(', ')}${tm.length > 6 ? ` … (+${tm.length - 6} chuyến)` : ''}.` : '';
-      openConfirmDialog('Đổi mã dự án', `Đổi mã dự án ${oldId} thành ${newId}? Hệ thống sẽ cập nhật ${nE} khoản thu chi và ${nT} thông tin chuyến.${tmTxt}`, async () => {
+      openConfirmDialog('Đổi mã dự án', `Đổi mã dự án ${oldId} thành ${newId}? Hệ thống sẽ cập nhật ${nE} khoản thu chi và ${nT} thông tin chuyến; các chuyến được đánh số lại theo thứ tự thời gian.${tmTxt}`, async () => {
         try {
           await applyOps(projectRenameOps(oldId, newId, projObj));
           followProjectRename(oldId, newId);
@@ -3752,17 +3793,20 @@
     window.renameCustomerFlow = function(oldId, newId, custObj) {
       if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã khách hàng.', 'error'); return; }
       const cascade = !!(document.getElementById('cust-rename-projects') || {}).checked;
-      const projs = appState.projects.filter(p => p.customerId === oldId);
-      const plan = projs.map(p => ({ p, newPid: cascade && p.id.startsWith(oldId) ? newId + p.id.slice(oldId.length) : p.id }));
+      const tail = id => { const m = String(id).match(/(\d+)$/); return m ? parseInt(m[1], 10) : 0; };
+      const projs = appState.projects.filter(p => p.customerId === oldId).sort((a, b) => tail(a.id) - tail(b.id) || a.id.localeCompare(b.id));
+      const plan = projs.map((p, i) => ({ p, newPid: cascade ? newId + String(i + 1).padStart(2, '0') : p.id }));
       const clash = plan.find(x => x.newPid !== x.p.id && appState.projects.some(o => o.id === x.newPid));
       if (clash) { showToast(`Không đổi được: mã dự án ${clash.newPid} đã tồn tại.`, 'error'); return; }
-      const renamed = plan.filter(x => x.newPid !== x.p.id).length;
-      openConfirmDialog('Đổi mã khách hàng', `Đổi mã khách hàng ${oldId} thành ${newId}? ${projs.length} dự án sẽ chuyển sang mã khách hàng mới${cascade ? `, trong đó ${renamed} dự án đổi mã theo tiền tố ${newId}` : ' (mã dự án giữ nguyên)'}.`, async () => {
+      const changed = plan.filter(x => x.newPid !== x.p.id);
+      const nTrips = changed.reduce((n, x) => n + tripRenameMap(x.p.id, x.newPid).size, 0);
+      const pv = changed.slice(0, 4).map(x => `${x.p.id} → ${x.newPid}`).join(', ') + (changed.length > 4 ? ` … (+${changed.length - 4})` : '');
+      openConfirmDialog('Đổi mã khách hàng', `Đổi mã khách hàng ${oldId} thành ${newId}? ${projs.length} dự án chuyển sang khách hàng mới${cascade && changed.length ? `. Mã dự án: ${pv}. ${nTrips} chuyến được đánh số lại theo thứ tự thời gian (VD: ${newId}0101, ${newId}0102…)` : ' (mã dự án và mã chuyến giữ nguyên)'}.`, async () => {
         try {
-          const ops = [{ op: 'set', key: 'customers', obj: { ...custObj, id: newId } }, { op: 'del', key: 'customers', id: oldId }];
+          const ops = [{ op: 'set', key: 'customers', obj: { ...custObj, id: newId, previousIds: [...(custObj.previousIds || []), oldId] } }, { op: 'del', key: 'customers', id: oldId }];
           plan.forEach(({ p, newPid }) => {
             const upd = { ...p, customerId: newId };
-            if (newPid !== p.id) { ops.push(...projectRenameOps(p.id, newPid, upd)); }
+            if (newPid !== p.id) ops.push(...projectRenameOps(p.id, newPid, upd));
             else ops.push({ op: 'set', key: 'projects', obj: upd });
           });
           await applyOps(ops);
@@ -3784,7 +3828,7 @@
 
     // Ô tùy chọn trong form khách hàng (chỉ hiện khi Admin sửa khách hàng)
     document.getElementById('cust-id').parentElement.insertAdjacentHTML('beforeend',
-      `<label id="cust-rename-wrap" class="hidden mt-2 flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" id="cust-rename-projects" checked class="mt-0.5" /><span>Đổi luôn tiền tố mã dự án và mã chuyến theo mã khách hàng mới (VD: ATAD01 → NEWC01)</span></label>`);
+      `<label id="cust-rename-wrap" class="hidden mt-2 flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" id="cust-rename-projects" checked class="mt-0.5" /><span>Đổi luôn mã dự án (ATAD01, ATAD02…) và mã chuyến (ATAD0101…) theo mã khách hàng mới, đánh số theo thứ tự thời gian</span></label>`);
     document.getElementById('cust-id').addEventListener('input', () => {
       const orig = document.getElementById('cust-edit-original-id').value;
       document.getElementById('cust-rename-wrap').classList.toggle('hidden', !(orig && isAdminUser() && document.getElementById('cust-id').value.trim().toUpperCase() !== orig));
