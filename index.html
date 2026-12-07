@@ -3234,6 +3234,7 @@
     let ledgerProjectId = null;
 
     function projEntries(pid) { return (appState.entries || []).filter(e => e.projectId === pid); }
+    const NO_INV_RATE = 20; // chi phí không hóa đơn: hạch toán = thực tế + 20%
     function entryVat(e) { return e.hasVat && typeof e.vatRate === 'number' ? Math.round((e.amount || 0) * e.vatRate / (100 + e.vatRate)) : 0; }
     function sumEntries(list, type) { return list.filter(e => e.type === type).reduce((s, e) => s + (Number(e.amount) || 0), 0); }
     // Nếu dự án đã có sổ thu chi → dùng số thực tế; chưa có → dùng số kế hoạch nhập ở form dự án
@@ -3291,7 +3292,7 @@
           </div>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục *</span><select id="en-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span id="en-partner-label" class="text-xs font-semibold text-slate-600">Đối tác</span><input id="en-partner" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
-          <label class="block"><span class="text-xs font-semibold text-slate-600">Số tiền thanh toán (VNĐ, đã gồm VAT nếu có) *</span><input type="number" id="en-amount" required min="1" step="1" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+          <label class="block"><span id="en-amount-label" class="text-xs font-semibold text-slate-600">Số tiền thanh toán (VNĐ, đã gồm VAT nếu có) *</span><input type="number" id="en-amount" required min="1" step="1" oninput="toggleVatFields()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /><div id="en-amt-hint" class="hidden mt-1 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1"></div></label>
           <div class="grid grid-cols-2 gap-3">
             <label class="block"><span class="text-xs font-semibold text-slate-600">Có hóa đơn VAT?</span><select id="en-vat" onchange="toggleVatFields()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"><option value="no">Không có hóa đơn</option><option value="yes">Có hóa đơn VAT</option></select></label>
             <label id="en-rate-wrap" class="block hidden"><span class="text-xs font-semibold text-slate-600">Thuế suất</span><select id="en-rate" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"><option value="10">10%</option><option value="8">8%</option><option value="5">5%</option><option value="0">0%</option><option value="kct">Không chịu thuế</option></select></label>
@@ -3326,6 +3327,14 @@
 
     window.toggleVatFields = function() {
       const vat = document.getElementById('en-vat').value === 'yes';
+      const noInvCost = !vat && document.getElementById('en-type').value === 'cost';
+      const lbl = document.getElementById('en-amount-label'), hint = document.getElementById('en-amt-hint');
+      if (lbl) lbl.textContent = noInvCost ? 'Số tiền thực tế (VNĐ) *' : 'Số tiền thanh toán (VNĐ, đã gồm VAT nếu có) *';
+      if (hint) {
+        const a = Math.round(Number(document.getElementById('en-amount').value));
+        hint.classList.toggle('hidden', !noInvCost);
+        hint.textContent = a > 0 ? `Không hóa đơn: hạch toán ${(a + Math.round(a * NO_INV_RATE / 100)).toLocaleString('vi-VN')} ₫ (thực tế ${a.toLocaleString('vi-VN')} ₫ + ${NO_INV_RATE}%)` : `Chi phí không hóa đơn sẽ được tự cộng thêm ${NO_INV_RATE}% khi hạch toán.`;
+      }
       document.getElementById('en-rate-wrap').classList.toggle('hidden', !vat);
       document.getElementById('en-inv-wrap').classList.toggle('hidden', !vat);
       document.getElementById('en-reason-wrap').classList.toggle('hidden', !document.getElementById('en-unplanned').checked);
@@ -3461,7 +3470,7 @@
         const link = /^https?:\/\//i.test(e.docLink || '') ? ` <a href="${escapeHtmlText(e.docLink)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600" title="Chứng từ"><i class="fa-solid fa-receipt"></i></a>` : '';
         const vat = e.hasVat
           ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">Có HĐ</span> <span class="text-slate-500">${e.vatRate == null ? 'KCT' : e.vatRate + '%'} · ${escapeHtmlText(e.invoiceNo || '')}</span>${e.vatRate != null ? `<div class="text-[10px] text-slate-400">VAT ${formatShortCurrency(entryVat(e))}</div>` : ''}`
-          : `<span class="px-1.5 py-0.5 rounded ${isRev ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'} font-semibold">Không HĐ</span>`;
+          : `<span class="px-1.5 py-0.5 rounded ${isRev ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'} font-semibold">Không HĐ</span>${!isRev && e.actualAmount ? `<div class="text-[10px] text-slate-400">TT ${formatShortCurrency(e.actualAmount)} + ${e.noInvRate || NO_INV_RATE}%</div>` : ''}`;
         let sub = '';
         if (isRev && e.tripCode) { const tcs = all.filter(c => c.type === 'cost' && entryTrip(c, rm) === e.tripCode).reduce((a, c) => a + c.amount, 0), trv = all.filter(r => r.type === 'revenue' && r.tripCode === e.tripCode).reduce((a, r) => a + r.amount, 0); sub = `<div class="text-[10px] font-normal text-slate-500">Chuyến: CP ${formatShortCurrency(tcs)} · LN <span class="${profitColor(trv - tcs)}">${formatShortCurrency(trv - tcs)}</span></div>`; }
         const tcode = entryTrip(e, rm), ti = tcode ? tripInfo(p.id, tcode) : null;
@@ -3542,7 +3551,7 @@
       document.getElementById('en-date').value = e ? e.date : todayStr();
       if (e) {
         document.getElementById('en-cat').value = e.category;
-        document.getElementById('en-partner').value = e.partner || ''; document.getElementById('en-amount').value = e.amount;
+        document.getElementById('en-partner').value = e.partner || ''; document.getElementById('en-amount').value = (e.type === 'cost' && !e.hasVat && e.actualAmount) ? e.actualAmount : e.amount;
         document.getElementById('en-vat').value = e.hasVat ? 'yes' : 'no';
         document.getElementById('en-rate').value = e.vatRate == null ? 'kct' : String(e.vatRate);
         document.getElementById('en-inv').value = e.invoiceNo || ''; document.getElementById('en-unplanned').checked = !!e.unplanned;
@@ -3557,9 +3566,11 @@
       ev.preventDefault();
       if (!guardPermission('edit_project')) return;
       const g = id => document.getElementById(id).value.trim();
-      const amount = Math.round(Number(g('en-amount')));
+      const entered = Math.round(Number(g('en-amount')));
       const hasVat = g('en-vat') === 'yes', unplanned = document.getElementById('en-unplanned').checked;
-      if (!(amount > 0)) { showToast('Số tiền phải lớn hơn 0.', 'error'); return; }
+      const surcharge = g('en-type') === 'cost' && !hasVat;
+      const amount = surcharge ? entered + Math.round(entered * NO_INV_RATE / 100) : entered;
+      if (!(entered > 0)) { showToast('Số tiền phải lớn hơn 0.', 'error'); return; }
       if (hasVat && !g('en-inv')) { showToast('Vui lòng nhập số hóa đơn VAT.', 'error'); return; }
       if (unplanned && !g('en-reason')) { showToast('Vui lòng nhập lý do phát sinh.', 'error'); return; }
       if (g('en-doc') && !/^https?:\/\//i.test(g('en-doc'))) { showToast('Link chứng từ phải bắt đầu bằng http:// hoặc https://', 'error'); return; }
@@ -3578,7 +3589,7 @@
         ...(old || {}),
         id: old ? old.id : 'E' + now + Math.random().toString(36).slice(2, 6),
         projectId: ledgerProjectId, type: g('en-type'), date: g('en-date'), tripCode: g('en-trip'), revenueId: '', category: g('en-cat'),
-        partner: g('en-partner'), amount, hasVat, vatRate: hasVat && rate !== 'kct' ? Number(rate) : null, invoiceNo: hasVat ? g('en-inv') : '',
+        partner: g('en-partner'), amount, actualAmount: surcharge ? entered : null, noInvRate: surcharge ? NO_INV_RATE : null, hasVat, vatRate: hasVat && rate !== 'kct' ? Number(rate) : null, invoiceNo: hasVat ? g('en-inv') : '',
         unplanned, reason: unplanned ? g('en-reason') : '', note: g('en-note'), docLink: g('en-doc'),
         createdBy: old ? old.createdBy : who, createdAtMs: old ? old.createdAtMs : now, updatedBy: who, updatedAtMs: now
       };
