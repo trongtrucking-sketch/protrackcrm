@@ -3287,8 +3287,13 @@
             <label class="block"><span class="text-xs font-semibold text-slate-600">Mã chuyến (tự động)</span><select id="en-trip-sel" onchange="onTripSelChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select><input type="hidden" id="en-trip" /></label>
           </div>
           <div id="en-route-wrap" class="hidden rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-1">
-            <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường của chuyến (nhập tự do)</span><input id="en-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
-            <button type="button" onclick="openTripModal(document.getElementById('en-trip').value)" class="text-[11px] font-bold text-indigo-700 hover:underline">Biển số xe, loại xe, tài xế của chuyến…</button>
+            <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường (nhập tự do)</span><input id="en-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label class="block"><span class="text-xs font-semibold text-slate-600">Biển số xe</span><input id="en-plate" placeholder="VD: 29H-123.45" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+              <label class="block"><span class="text-xs font-semibold text-slate-600">Loại xe</span><input id="en-vtype" placeholder="VD: Đầu kéo + sơmi rơmoóc" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+              <label class="block"><span class="text-xs font-semibold text-slate-600">Tài xế</span><input id="en-driver" placeholder="Họ tên tài xế" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+            </div>
+            <div class="text-[10px] text-slate-400">Thông tin này dùng chung cho cả chuyến, nhập một lần ở dòng đầu tiên của chuyến.</div>
           </div>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục *</span><select id="en-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span id="en-partner-label" class="text-xs font-semibold text-slate-600">Đối tác</span><input id="en-partner" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
@@ -3424,7 +3429,11 @@
       const code = document.getElementById('en-trip').value, wrap = document.getElementById('en-route-wrap');
       const locked = document.getElementById('en-trip-sel').disabled;
       wrap.classList.toggle('hidden', !code || locked);
-      if (code && !locked) document.getElementById('en-route').value = (tripInfo(ledgerProjectId, code) || {}).route || '';
+      if (code && !locked) {
+        const t = tripInfo(ledgerProjectId, code) || {};
+        document.getElementById('en-route').value = t.route || ''; document.getElementById('en-plate').value = t.plate || '';
+        document.getElementById('en-vtype').value = t.vehicleType || ''; document.getElementById('en-driver').value = t.driver || '';
+      }
     }
     function revOptionLabel(e) { return `${e.tripCode || '(không chuyến)'} · ${e.category} · ${fmtDateVN(e.date)} · ${formatShortCurrency(e.amount)}`; }
 
@@ -3579,9 +3588,10 @@
       const now = Date.now(), who = appState.currentUser ? appState.currentUser.email : '';
       const tcode = g('en-trip');
       if (tcode) {
-        const ti = tripInfo(ledgerProjectId, tcode), route = g('en-route');
-        if ((ti && (ti.route || '') !== route) || (!ti && route)) {
-          try { await saveRecord('trips', { ...(ti || {}), id: tripDocId(ledgerProjectId, tcode), projectId: ledgerProjectId, tripCode: tcode, route, updatedBy: appState.currentUser ? appState.currentUser.email : '', updatedAtMs: Date.now() }); }
+        const ti = tripInfo(ledgerProjectId, tcode), route = g('en-route'), plate = g('en-plate').toUpperCase(), vehicleType = g('en-vtype'), driver = g('en-driver');
+        const changed = ti ? ((ti.route || '') !== route || (ti.plate || '') !== plate || (ti.vehicleType || '') !== vehicleType || (ti.driver || '') !== driver) : !!(route || plate || vehicleType || driver);
+        if (changed) {
+          try { await saveRecord('trips', { ...(ti || {}), id: tripDocId(ledgerProjectId, tcode), projectId: ledgerProjectId, tripCode: tcode, route, plate, vehicleType, driver, updatedBy: appState.currentUser ? appState.currentUser.email : '', updatedAtMs: Date.now() }); }
           catch (err) { reportWriteError(err); return; }
         }
       }
