@@ -2865,7 +2865,7 @@
         const s = stats(c);
         return `<tr class="hover:bg-slate-50/80 transition">
           <td class="py-3 px-4 font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(c.id)}</td>
-          <td class="py-3 px-4"><span class="text-sm font-semibold text-slate-800">${escapeHtmlText(c.name)}</span>${c.note ? `<span class="block text-[11px] text-slate-400 truncate max-w-xs">${escapeHtmlText(c.note)}</span>` : ''}</td>
+          <td class="py-3 px-4"><button type="button" onclick="openCustomerDetail('${escapeHtmlText(c.id)}')" title="Bấm để xem các dự án của khách hàng" class="text-sm font-semibold text-indigo-700 hover:underline text-left">${escapeHtmlText(c.name)}</button>${c.note ? `<span class="block text-[11px] text-slate-400 truncate max-w-xs">${escapeHtmlText(c.note)}</span>` : ''}</td>
           <td class="py-3 px-4 text-xs text-slate-600"><div>${escapeHtmlText(c.contact || '—')}</div><div class="text-slate-400">${escapeHtmlText(c.phone || '')} ${escapeHtmlText(c.email || '')}</div></td>
           <td class="py-3 px-4 text-xs text-slate-600"><span class="font-mono font-semibold">${escapeHtmlText(c.staffId)}</span> · ${escapeHtmlText(getStaffName(c.staffId))}</td>
           <td class="py-3 px-4 text-sm font-semibold text-slate-700">${s.n}</td>
@@ -2877,7 +2877,7 @@
       document.getElementById('customers-mobile-cards').innerHTML = list.length ? list.map(c => {
         const s = stats(c);
         return `<div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-          <div class="flex items-start justify-between gap-2"><div><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(c.id)}</span><div class="text-sm font-semibold text-slate-800">${escapeHtmlText(c.name)}</div></div><div class="shrink-0">${actions(c)}</div></div>
+          <div class="flex items-start justify-between gap-2"><div><span class="font-mono text-xs font-bold text-indigo-600">${escapeHtmlText(c.id)}</span><button type="button" onclick="openCustomerDetail('${escapeHtmlText(c.id)}')" class="text-sm font-semibold text-indigo-700 hover:underline text-left">${escapeHtmlText(c.name)}</button></div><div class="shrink-0">${actions(c)}</div></div>
           <div class="text-xs text-slate-500">${escapeHtmlText(c.contact || '—')} ${escapeHtmlText(c.phone || '')}</div>
           <div class="text-xs text-slate-500">NV: ${escapeHtmlText(getStaffName(c.staffId))} · ${s.n} dự án</div>
           <div class="flex justify-between text-xs"><span>DT: <b>${formatShortCurrency(s.rev)}</b></span><span class="${profitColor(s.prof)}">LN: <b>${formatShortCurrency(s.prof)}</b></span></div></div>`;
@@ -2891,6 +2891,42 @@
       document.getElementById('filter-proj-customer').value = custId;
       renderProjects();
       switchTab('projects');
+    };
+
+    document.body.insertAdjacentHTML('beforeend', `
+    <div id="cust-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 modal-backdrop">
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
+        <div class="px-5 py-4 bg-indigo-600 text-white font-bold flex items-center justify-between"><span id="cd-title"></span><button type="button" onclick="closeModal('cust-detail-modal')" class="text-2xl leading-none px-1">&times;</button></div>
+        <div id="cd-body" class="p-5 space-y-3 text-sm"></div>
+      </div>
+    </div>`);
+    window.openCustomerDetail = function(cid) {
+      if (!appState.customers.some(c => c.id === cid)) return;
+      detailCustomerId = cid; openModal('cust-detail-modal'); renderCustomerDetail();
+    };
+    let detailCustomerId = null;
+    window.renderCustomerDetail = function() {
+      const m = document.getElementById('cust-detail-modal');
+      if (!detailCustomerId || !m || m.classList.contains('hidden')) return;
+      const c = appState.customers.find(x => x.id === detailCustomerId);
+      if (!c) { closeModal('cust-detail-modal'); return; }
+      const ps = appState.projects.map(withActuals).filter(p => p.customerId === c.id).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      const w = ps.filter(isWon);
+      document.getElementById('cd-title').textContent = `${c.id} · ${c.name}`;
+      document.getElementById('cd-body').innerHTML = `
+        <div class="text-xs text-slate-500">${escapeHtmlText([c.contact, c.phone, c.email].filter(Boolean).join(' · ') || '—')} · NV phụ trách: ${escapeHtmlText(getStaffName(c.staffId))}</div>
+        <div class="grid grid-cols-3 gap-3">
+          <div class="rounded-xl bg-slate-50 p-3"><div class="text-[10px] uppercase font-semibold text-slate-400">Số dự án</div><div class="text-base font-bold">${ps.length}</div></div>
+          <div class="rounded-xl bg-slate-50 p-3"><div class="text-[10px] uppercase font-semibold text-slate-400">Doanh thu (trúng thầu)</div><div class="text-base font-bold text-emerald-700">${formatShortCurrency(w.reduce((a, p) => a + (p.revenue || 0), 0))}</div></div>
+          <div class="rounded-xl bg-slate-50 p-3"><div class="text-[10px] uppercase font-semibold text-slate-400">Lợi nhuận</div><div class="text-base font-bold">${formatShortCurrency(w.reduce((a, p) => a + projProfit(p), 0))}</div></div>
+        </div>
+        ${ps.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-xs text-left">
+          <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr><th class="py-2 px-3">Mã DA</th><th class="py-2 px-3">Tên dự án</th><th class="py-2 px-3">Tình trạng</th><th class="py-2 px-3 text-right">Doanh thu</th><th class="py-2 px-3 text-right">Lợi nhuận</th></tr></thead>
+          <tbody class="divide-y divide-slate-100">${ps.map(p => `<tr class="hover:bg-slate-50 cursor-pointer" onclick="closeModal('cust-detail-modal');openProjectDetail('${escapeHtmlText(p.id)}')" title="Bấm để xem chi tiết dự án">
+            <td class="py-2 px-3 font-mono font-bold text-indigo-600">${escapeHtmlText(p.id)}</td><td class="py-2 px-3 font-semibold text-slate-800">${escapeHtmlText(p.name)}</td>
+            <td class="py-2 px-3">${getStatusBadge(p.status)}</td><td class="py-2 px-3 text-right">${formatShortCurrency(p.revenue)}</td><td class="py-2 px-3 text-right font-semibold ${profitColor(projProfit(p))}">${formatShortCurrency(projProfit(p))}</td></tr>`).join('')}</tbody></table></div>`
+          : '<div class="text-xs text-slate-400 py-4 text-center">Khách hàng này chưa có dự án.</div>'}
+        <div class="flex justify-end"><button type="button" onclick="closeModal('cust-detail-modal');viewCustomerProjects('${escapeHtmlText(c.id)}')" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold">Mở trong tab Dự án</button></div>`;
     };
 
     window.openCustomerModal = function(editId) {
@@ -3286,16 +3322,22 @@
             <label class="block"><span class="text-xs font-semibold text-slate-600">Ngày *</span><input type="date" id="en-date" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
             <label class="block"><span class="text-xs font-semibold text-slate-600">Mã chuyến (tự động)</span><select id="en-trip-sel" onchange="onTripSelChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select><input type="hidden" id="en-trip" /></label>
           </div>
-          <div id="en-route-wrap" class="hidden rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-1">
-            <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường (nhập tự do)</span><input id="en-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+          <div id="en-route-wrap" class="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 space-y-1">
+            <div id="en-trip-hint" class="text-[11px] font-semibold text-indigo-700"></div>
+            <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường (nhập tự do)</span><input id="en-route" oninput="autoNewTrip()" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <label class="block"><span class="text-xs font-semibold text-slate-600">Biển số xe</span><input id="en-plate" placeholder="VD: 29H-123.45" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
-              <label class="block"><span class="text-xs font-semibold text-slate-600">Loại xe</span><input id="en-vtype" placeholder="VD: Đầu kéo + sơmi rơmoóc" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
-              <label class="block"><span class="text-xs font-semibold text-slate-600">Tài xế</span><input id="en-driver" placeholder="Họ tên tài xế" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+              <label class="block"><span class="text-xs font-semibold text-slate-600">Biển số xe</span><input id="en-plate" oninput="autoNewTrip()" placeholder="VD: 29H-123.45" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+              <label class="block"><span class="text-xs font-semibold text-slate-600">Loại xe</span><input id="en-vtype" oninput="autoNewTrip()" placeholder="VD: Đầu kéo + sơmi rơmoóc" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
+              <label class="block"><span class="text-xs font-semibold text-slate-600">Tài xế</span><input id="en-driver" oninput="autoNewTrip()" placeholder="Họ tên tài xế" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
             </div>
             <div class="text-[10px] text-slate-400">Thông tin này dùng chung cho cả chuyến, nhập một lần ở dòng đầu tiên của chuyến.</div>
           </div>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục *</span><select id="en-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
+          <div id="en-est-wrap" class="hidden rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+            <label class="block"><span class="text-xs font-semibold text-slate-600">Mã dự toán (từ bước Chuẩn bị)</span><select id="en-est" onchange="onEstChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
+            <div id="en-est-info" class="text-[11px] text-slate-600"></div>
+            <label id="en-var-wrap" class="block hidden"><span class="text-xs font-semibold text-rose-700">Giải trình chênh lệch so với dự toán *</span><textarea id="en-var" rows="2" placeholder="VD: Giá dầu tăng, đi vòng do cấm đường..." class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl"></textarea></label>
+          </div>
           <label class="block"><span id="en-partner-label" class="text-xs font-semibold text-slate-600">Đối tác</span><input id="en-partner" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
           <label class="block"><span id="en-amount-label" class="text-xs font-semibold text-slate-600">Số tiền thanh toán (VNĐ, đã gồm VAT nếu có) *</span><input type="number" id="en-amount" required min="1" step="1" oninput="toggleVatFields()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /><div id="en-amt-hint" class="hidden mt-1 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1"></div></label>
           <div class="grid grid-cols-2 gap-3">
@@ -3330,6 +3372,29 @@
       });
     })();
 
+    // ---- Dự toán chi phí (bước Chuẩn bị): mã dự toán = mã dự án + -CP + số thứ tự ----
+    function estimatesOf(pid) { const p = appState.projects.find(x => x.id === pid); return (p && Array.isArray(p.estimates)) ? p.estimates : []; }
+    function estCode(pid, est) { return pid + '-CP' + String(est.seq).padStart(2, '0'); }
+    function estById(pid, uid) { return estimatesOf(pid).find(x => x.uid === uid) || null; }
+    function estLabel(pid, est) { return [estCode(pid, est), est.route, est.vehicleType, est.category, formatShortCurrency(est.amount)].filter(Boolean).join(' · '); }
+    function populateEstSelect(selected) {
+      const pid = ledgerProjectId, sel = document.getElementById('en-est'), list = estimatesOf(pid);
+      const used = new Set(projEntries(pid).filter(e => e.estimateId).map(e => e.estimateId));
+      let html = '<option value="">— Không theo dự toán —</option>' + list.map(x => `<option value="${escapeHtmlText(x.uid)}">${escapeHtmlText(estLabel(pid, x))}${used.has(x.uid) ? ' ✓' : ''}</option>`).join('');
+      if (selected && !list.some(x => x.uid === selected)) html += `<option value="${escapeHtmlText(selected)}">(dự toán đã bị xóa)</option>`;
+      sel.innerHTML = html; sel.value = selected || '';
+    }
+    window.onEstChange = function() {
+      const est = estById(ledgerProjectId, document.getElementById('en-est').value);
+      if (est) {
+        const cat = document.getElementById('en-cat'); if ([...cat.options].some(o => o.value === est.category)) cat.value = est.category;
+        document.getElementById('en-amount').value = est.amount;
+        const route = document.getElementById('en-route'), vt = document.getElementById('en-vtype');
+        if (route && !route.value && est.route) route.value = est.route;
+        if (vt && !vt.value && est.vehicleType) vt.value = est.vehicleType;
+      }
+      toggleVatFields();
+    };
     window.toggleVatFields = function() {
       const vat = document.getElementById('en-vat').value === 'yes';
       const noInvCost = !vat && document.getElementById('en-type').value === 'cost';
@@ -3339,6 +3404,14 @@
         const a = Math.round(Number(document.getElementById('en-amount').value));
         hint.classList.toggle('hidden', !noInvCost);
         hint.textContent = a > 0 ? `Không hóa đơn: hạch toán ${(a + Math.round(a * NO_INV_RATE / 100)).toLocaleString('vi-VN')} ₫ (thực tế ${a.toLocaleString('vi-VN')} ₫ + ${NO_INV_RATE}%)` : `Chi phí không hóa đơn sẽ được tự cộng thêm ${NO_INV_RATE}% khi hạch toán.`;
+      }
+      {
+        const isCost = document.getElementById('en-type').value === 'cost', est = isCost ? estById(ledgerProjectId, document.getElementById('en-est').value) : null;
+        const entered = Math.round(Number(document.getElementById('en-amount').value)) || 0;
+        document.getElementById('en-est-wrap').classList.toggle('hidden', !isCost || (!estimatesOf(ledgerProjectId).length && !document.getElementById('en-est').value));
+        const diff = est ? entered - est.amount : 0;
+        document.getElementById('en-est-info').textContent = est ? `Dự toán ${formatCurrency(est.amount)}` + (entered ? (diff === 0 ? ' · khớp dự toán.' : ` · thực tế ${diff > 0 ? 'vượt' : 'thấp hơn'} ${formatCurrency(Math.abs(diff))} (${(diff / est.amount * 100).toFixed(1)}%).`) : '') : (estimatesOf(ledgerProjectId).length ? 'Chọn mã để tự điền hạng mục, số tiền, tuyến, loại xe từ dự toán.' : '');
+        document.getElementById('en-var-wrap').classList.toggle('hidden', !(est && entered && diff !== 0));
       }
       document.getElementById('en-rate-wrap').classList.toggle('hidden', !vat);
       document.getElementById('en-inv-wrap').classList.toggle('hidden', !vat);
@@ -3425,10 +3498,19 @@
       document.getElementById('en-trip').value = v === '__new__' ? nextTripCode(ledgerProjectId) : v;
       syncRouteField(true);
     };
+    window.autoNewTrip = function() {
+      const sel = document.getElementById('en-trip-sel');
+      if (sel.disabled || sel.value) return;
+      sel.value = '__new__'; document.getElementById('en-trip').value = nextTripCode(ledgerProjectId);
+      document.getElementById('en-trip-hint').textContent = `Thông tin của chuyến ${document.getElementById('en-trip').value} (chuyến mới)`;
+    };
     function syncRouteField(fromChange) {
       const code = document.getElementById('en-trip').value, wrap = document.getElementById('en-route-wrap');
       const locked = document.getElementById('en-trip-sel').disabled;
-      wrap.classList.toggle('hidden', !code || locked);
+      wrap.classList.toggle('hidden', locked);
+      const hint = document.getElementById('en-trip-hint');
+      if (hint) hint.textContent = code ? `Thông tin của chuyến ${code}` : 'Nhập tuyến, xe, tài xế tại đây: hệ thống tự tạo chuyến mới.';
+      if (!code) ['en-route', 'en-plate', 'en-vtype', 'en-driver'].forEach(i => { document.getElementById(i).value = ''; });
       if (code && !locked) {
         const t = tripInfo(ledgerProjectId, code) || {};
         document.getElementById('en-route').value = t.route || ''; document.getElementById('en-plate').value = t.plate || '';
@@ -3483,13 +3565,13 @@
         let sub = '';
         if (isRev && e.tripCode) { const tcs = all.filter(c => c.type === 'cost' && entryTrip(c, rm) === e.tripCode).reduce((a, c) => a + c.amount, 0), trv = all.filter(r => r.type === 'revenue' && r.tripCode === e.tripCode).reduce((a, r) => a + r.amount, 0); sub = `<div class="text-[10px] font-normal text-slate-500">Chuyến: CP ${formatShortCurrency(tcs)} · LN <span class="${profitColor(trv - tcs)}">${formatShortCurrency(trv - tcs)}</span></div>`; }
         const tcode = entryTrip(e, rm), ti = tcode ? tripInfo(p.id, tcode) : null;
-        const tripCell = `<span class="font-semibold text-slate-700">${escapeHtmlText(tcode || '—')}</span>${ti && ti.route ? `<div class="text-[10px] text-slate-400 max-w-[190px]" title="${escapeHtmlText([ti.route, ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}">${escapeHtmlText(ti.route)}</div>` : ''}` + (isRev ? '' : asg ? '' : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gắn chuyến</span>');
+        const tripCell = `<span class="font-semibold text-slate-700">${escapeHtmlText(tcode || '—')}</span>${ti && ti.route ? `<div class="text-[10px] text-slate-400 max-w-[190px]" title="${escapeHtmlText(ti.route)}">${escapeHtmlText(ti.route)}</div>` : ''}${ti && (ti.plate || ti.vehicleType || ti.driver) ? `<div class="text-[10px] text-slate-500 max-w-[190px]">${escapeHtmlText([ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}</div>` : ''}` + (isRev ? '' : asg ? '' : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gắn chuyến</span>');
         return `<tr class="hover:bg-slate-50/80 align-top ${canW ? 'cursor-pointer' : ''}" ${canW ? `onclick="openEntryModal('${e.type}','${idq}')" title="Bấm để sửa dòng này"` : ''}>
           <td class="py-2.5 px-3 whitespace-nowrap">${canW && !isRev && !asg ? `<input type="checkbox" class="ledger-sel mr-1" data-id="${idq}" onclick="event.stopPropagation()" title="Chọn để gán doanh thu" />` : ''}${fmtDateVN(e.date)}</td>
           <td class="py-2.5 px-3">${tripCell}</td>
-          <td class="py-2.5 px-3"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${isRev ? 'bg-emerald-500' : 'bg-rose-500'}"></span>${escapeHtmlText(e.category)}</td>
+          <td class="py-2.5 px-3"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${isRev ? 'bg-emerald-500' : 'bg-rose-500'}"></span>${escapeHtmlText(e.category)}${e.estimateId ? (() => { const es_ = estById(p.id, e.estimateId); return `<div class="text-[10px] text-amber-700 font-mono">${es_ ? estCode(p.id, es_) : 'DT đã xóa'}</div>`; })() : ''}</td>
           <td class="py-2.5 px-3">${escapeHtmlText(e.partner || '—')}</td>
-          <td class="py-2.5 px-3 max-w-[260px]">${e.unplanned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold mr-1">Phát sinh</span>' : ''}${escapeHtmlText(e.reason || '')}${e.note ? `<div class="text-slate-400">${escapeHtmlText(e.note)}</div>` : ''}</td>
+          <td class="py-2.5 px-3 max-w-[260px]">${e.unplanned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold mr-1">Phát sinh</span>' : ''}${escapeHtmlText(e.reason || '')}${e.estimateId && e.varianceNote ? `<div class="text-rose-700" title="Giải trình chênh lệch so với dự toán">Lệch DT ${(e.actualAmount || e.amount) - (e.estimateAmount || 0) >= 0 ? '+' : '−'}${formatShortCurrency(Math.abs((e.actualAmount || e.amount) - (e.estimateAmount || 0)))}: ${escapeHtmlText(e.varianceNote)}</div>` : ''}${e.note ? `<div class="text-slate-400">${escapeHtmlText(e.note)}</div>` : ''}</td>
           <td class="py-2.5 px-3 text-right font-bold whitespace-nowrap ${isRev ? 'text-emerald-700' : 'text-rose-700'}">${isRev ? '+' : '−'}${formatCurrency(e.amount)}${sub}</td>
           <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${vat}${link}</td>
           <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${canW && !isRev && !asg ? `<button onclick="openAssignModal(['${idq}'])" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold">Gán</button> ` : ''}${canW ? `<button onclick="openEntryModal('${e.type}','${idq}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Sửa</button>` : ''}${canDel ? ` <button onclick="deleteEntry('${idq}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold"><i class="fa-solid fa-trash mr-1"></i>Xóa</button>` : ''}</td></tr>`;
@@ -3544,6 +3626,7 @@
       cat.innerHTML = (type === 'revenue' ? REV_CATS : COST_CATS).map(c => `<option>${c}</option>`).join('');
       document.getElementById('entry-head').className = `px-5 py-4 text-white font-bold flex items-center justify-between ${type === 'revenue' ? 'bg-emerald-600' : 'bg-rose-600'}`;
       document.getElementById('entry-title').textContent = `${editing ? 'Sửa' : 'Thêm'} ${type === 'revenue' ? 'doanh thu' : 'chi phí'}`;
+      if (type === 'cost') populateEstSelect(''); else document.getElementById('en-est').value = '';
       document.getElementById('en-partner-label').textContent = type === 'revenue' ? 'Khách hàng thanh toán' : 'Nhà cung cấp / đối tác';
     };
 
@@ -3557,6 +3640,7 @@
       document.getElementById('en-type').value = type;
       onEntryTypeChange();
       populateTripSelect(e ? entryTrip(e, revMapOf(projEntries(ledgerProjectId))) : '');
+      if (!e && type === 'revenue') { document.getElementById('en-trip-sel').value = '__new__'; onTripSelChange(); }
       document.getElementById('en-date').value = e ? e.date : todayStr();
       if (e) {
         document.getElementById('en-cat').value = e.category;
@@ -3564,6 +3648,7 @@
         document.getElementById('en-vat').value = e.hasVat ? 'yes' : 'no';
         document.getElementById('en-rate').value = e.vatRate == null ? 'kct' : String(e.vatRate);
         document.getElementById('en-inv').value = e.invoiceNo || ''; document.getElementById('en-unplanned').checked = !!e.unplanned;
+        if (e.type === 'cost') { populateEstSelect(e.estimateId || ''); document.getElementById('en-var').value = e.varianceNote || ''; }
         document.getElementById('en-reason').value = e.reason || ''; document.getElementById('en-note').value = e.note || ''; document.getElementById('en-doc').value = e.docLink || '';
       }
       document.getElementById('en-audit').textContent = e ? `Nhập bởi ${e.createdBy || '—'}${e.updatedAtMs ? ` · sửa lần cuối bởi ${e.updatedBy || '—'} lúc ${new Date(e.updatedAtMs).toLocaleString('vi-VN')}` : ''}` : '';
@@ -3581,6 +3666,9 @@
       const amount = surcharge ? entered + Math.round(entered * NO_INV_RATE / 100) : entered;
       if (!(entered > 0)) { showToast('Số tiền phải lớn hơn 0.', 'error'); return; }
       if (hasVat && !g('en-inv')) { showToast('Vui lòng nhập số hóa đơn VAT.', 'error'); return; }
+      const est = g('en-type') === 'cost' ? estById(ledgerProjectId, g('en-est')) : null;
+      const oldEst = g('en-type') === 'cost' && g('en-est') && !est ? g('en-est') : '';
+      if (est && entered !== est.amount && !g('en-var')) { showToast('Chi phí thực tế khác dự toán, vui lòng nhập giải trình chênh lệch.', 'error'); return; }
       if (unplanned && !g('en-reason')) { showToast('Vui lòng nhập lý do phát sinh.', 'error'); return; }
       if (g('en-doc') && !/^https?:\/\//i.test(g('en-doc'))) { showToast('Link chứng từ phải bắt đầu bằng http:// hoặc https://', 'error'); return; }
       const old = g('en-id') ? appState.entries.find(x => x.id === g('en-id')) : null;
@@ -3599,7 +3687,9 @@
         ...(old || {}),
         id: old ? old.id : 'E' + now + Math.random().toString(36).slice(2, 6),
         projectId: ledgerProjectId, type: g('en-type'), date: g('en-date'), tripCode: g('en-trip'), revenueId: '', category: g('en-cat'),
-        partner: g('en-partner'), amount, actualAmount: surcharge ? entered : null, noInvRate: surcharge ? NO_INV_RATE : null, hasVat, vatRate: hasVat && rate !== 'kct' ? Number(rate) : null, invoiceNo: hasVat ? g('en-inv') : '',
+        partner: g('en-partner'), amount, actualAmount: surcharge ? entered : null,
+        estimateId: est ? est.uid : oldEst, estimateAmount: est ? est.amount : (oldEst && old ? old.estimateAmount || null : null),
+        varianceNote: est && entered !== est.amount ? g('en-var') : '', noInvRate: surcharge ? NO_INV_RATE : null, hasVat, vatRate: hasVat && rate !== 'kct' ? Number(rate) : null, invoiceNo: hasVat ? g('en-inv') : '',
         unplanned, reason: unplanned ? g('en-reason') : '', note: g('en-note'), docLink: g('en-doc'),
         createdBy: old ? old.createdBy : who, createdAtMs: old ? old.createdAtMs : now, updatedBy: who, updatedAtMs: now
       };
@@ -3622,10 +3712,10 @@
     window.exportLedgerCSV = function() {
       const es = projEntries(ledgerProjectId).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-      const head = ['Mã DA', 'Ngày', 'Mã chuyến', 'Loại', 'Hạng mục', 'Đối tác', 'Số tiền', 'Có HĐ VAT', 'Thuế suất', 'Tiền VAT', 'Số HĐ', 'Phát sinh ngoài dự toán', 'Lý do phát sinh', 'Ghi chú', 'Link chứng từ', 'Gán doanh thu', 'Tuyến', 'Biển số xe', 'Loại xe', 'Tài xế'];
+      const head = ['Mã DA', 'Ngày', 'Mã chuyến', 'Loại', 'Hạng mục', 'Đối tác', 'Số tiền', 'Có HĐ VAT', 'Thuế suất', 'Tiền VAT', 'Số HĐ', 'Phát sinh ngoài dự toán', 'Lý do phát sinh', 'Ghi chú', 'Link chứng từ', 'Gán doanh thu', 'Tuyến', 'Biển số xe', 'Loại xe', 'Tài xế', 'Mã dự toán', 'Dự toán', 'Giải trình chênh lệch'];
       const rm = revMapOf(projEntries(ledgerProjectId));
       const rows = es.map(e => [e.projectId, e.date, entryTrip(e, rm), e.type === 'revenue' ? 'Doanh thu' : 'Chi phí', e.category, e.partner, e.amount,
-        e.hasVat ? 'Có' : 'Không', e.hasVat ? (e.vatRate == null ? 'KCT' : e.vatRate + '%') : '', entryVat(e), e.invoiceNo, e.unplanned ? 'Có' : '', e.reason, e.note, e.docLink, e.type === 'cost' ? (isAssigned(e, rm) ? 'Đã gán' : 'Chưa gán') : '', ...tripCols(entryTrip(e, rm))].map(q).join(','));
+        e.hasVat ? 'Có' : 'Không', e.hasVat ? (e.vatRate == null ? 'KCT' : e.vatRate + '%') : '', entryVat(e), e.invoiceNo, e.unplanned ? 'Có' : '', e.reason, e.note, e.docLink, e.type === 'cost' ? (isAssigned(e, rm) ? 'Đã gán' : 'Chưa gán') : '', ...tripCols(entryTrip(e, rm)), (() => { const x = e.estimateId ? estById(ledgerProjectId, e.estimateId) : null; return x ? estCode(ledgerProjectId, x) : ''; })(), e.estimateAmount || '', e.varianceNote || ''].map(q).join(','));
       const blob = new Blob(['\uFEFF' + [head.map(q).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = `So_thu_chi_${ledgerProjectId}_${todayStr()}.csv`;
@@ -3690,11 +3780,73 @@
         </div>
         ${won ? '' : '<div class="text-[11px] text-slate-500">Dự án chưa/không trúng thầu nên các số trên là dự kiến và không được cộng vào doanh thu, chi phí tổng.</div>'}
         ${(raw.feedback || raw.lesson) ? `<div class="grid sm:grid-cols-2 gap-3">${raw.feedback ? info('Feedback từ chủ đầu tư', escapeHtmlText(raw.feedback)) : ''}${raw.lesson ? info('Bài học kinh nghiệm', escapeHtmlText(raw.lesson)) : ''}</div>` : ''}
+        ${(() => {
+          const est = estimatesOf(p.id), tot = est.reduce((a, x) => a + x.amount, 0);
+          const used = x => es.filter(e => e.type === 'cost' && e.estimateId === x.uid).reduce((a, e) => a + (e.actualAmount || e.amount), 0);
+          return `<div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2"><div class="text-xs font-bold text-slate-700">Dự toán chi phí (bước Chuẩn bị) · ${est.length} mã · ${formatShortCurrency(tot)}</div>
+              <div class="flex gap-2">${canEditP && est.length && tot !== raw.cost ? `<button onclick="applyEstimateTotal('${id}')" class="px-2 py-1 rounded-lg border border-slate-300 text-[11px] font-bold text-slate-600 hover:bg-slate-50" title="Đặt chi phí dự toán của dự án bằng tổng các mã">Dùng tổng làm dự toán dự án</button>` : ''}${canEditP ? `<button onclick="openEstModal('${id}')" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold">+ Thêm mã dự toán</button>` : ''}</div></div>
+            ${est.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-xs text-left"><thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr><th class="py-2 px-3">Mã</th><th class="py-2 px-3">Hạng mục</th><th class="py-2 px-3">Tuyến / phương tiện</th><th class="py-2 px-3 text-right">Dự toán</th><th class="py-2 px-3 text-right">Thực tế</th><th class="py-2 px-3"></th></tr></thead><tbody class="divide-y divide-slate-100">${est.map(x => { const u = used(x), n = es.filter(e => e.estimateId === x.uid).length; return `<tr><td class="py-2 px-3 font-mono font-bold text-amber-700 whitespace-nowrap">${escapeHtmlText(estCode(p.id, x))}</td><td class="py-2 px-3">${escapeHtmlText(x.category)}${x.note ? `<div class="text-slate-400">${escapeHtmlText(x.note)}</div>` : ''}</td><td class="py-2 px-3">${escapeHtmlText([x.route, x.vehicleType].filter(Boolean).join(' · ') || '—')}</td><td class="py-2 px-3 text-right font-semibold">${formatShortCurrency(x.amount)}</td><td class="py-2 px-3 text-right ${n ? (u > x.amount ? 'text-rose-700 font-semibold' : 'text-slate-700') : 'text-slate-300'}">${n ? formatShortCurrency(u) : '—'}</td><td class="py-2 px-3 whitespace-nowrap">${canEditP ? `<button onclick="openEstModal('${id}','${escapeHtmlText(x.uid)}')" title="Sửa" class="p-1 text-amber-600"><i class="fa-solid fa-pen"></i></button><button onclick="deleteEstimate('${id}','${escapeHtmlText(x.uid)}')" title="Xóa" class="p-1 text-rose-600"><i class="fa-solid fa-trash"></i></button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+            : '<div class="text-xs text-slate-400">Chưa có dự toán. Thêm mã dự toán theo phương tiện/tuyến; khi nhập chi phí chỉ cần chọn mã để tự điền.</div>'}
+          </div>`;
+        })()}
         <div>
           <div class="text-xs font-bold text-slate-700 mb-2">Thu chi gần đây</div>
           ${last.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-xs text-left"><tbody class="divide-y divide-slate-100">${last.map(e => `<tr><td class="py-2 px-3 whitespace-nowrap">${fmtDateVN(e.date)}</td><td class="py-2 px-3">${escapeHtmlText(e.tripCode || '—')}</td><td class="py-2 px-3">${escapeHtmlText(e.category)}</td><td class="py-2 px-3 text-right font-bold ${e.type === 'revenue' ? 'text-emerald-700' : 'text-rose-700'}">${e.type === 'revenue' ? '+' : '−'}${formatCurrency(e.amount)}</td><td class="py-2 px-3">${e.hasVat ? 'Có HĐ' : 'Không HĐ'}</td></tr>`).join('')}</tbody></table></div>`
             : '<div class="text-xs text-slate-400">Chưa có khoản thu chi nào.</div>'}
         </div>`;
+    };
+
+    document.body.insertAdjacentHTML('beforeend', `
+    <div id="est-modal" class="fixed inset-0 z-[70] hidden items-center justify-center p-3 modal-backdrop">
+      <form id="est-form" onsubmit="saveEstimate(event)" class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 text-sm max-h-[94vh] overflow-y-auto">
+        <h3 class="font-bold text-slate-800">Dự toán chi phí</h3>
+        <input type="hidden" id="es-uid" />
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Mã dự toán</span><input id="es-code" readonly class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-slate-100 font-mono" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục chi phí *</span><select id="es-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường</span><input id="es-route" placeholder="VD: Cảng Hải Phòng → Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Phương tiện / loại xe</span><input id="es-vtype" list="veh-types" placeholder="Chọn hoặc nhập" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Số tiền dự toán (VNĐ) *</span><input id="es-amount" type="number" required min="1" step="1" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Ghi chú / cơ sở tính</span><textarea id="es-note" rows="2" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl"></textarea></label>
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal('est-modal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">Hủy</button><button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Lưu</button></div>
+      </form>
+    </div>`);
+    window.openEstModal = function(pid, uid) {
+      if (!guardPermission('edit_project')) return;
+      const est = uid ? estById(pid, uid) : null, list = estimatesOf(pid);
+      document.getElementById('es-uid').value = est ? est.uid : '';
+      document.getElementById('es-code').value = est ? estCode(pid, est) : estCode(pid, { seq: Math.max(0, ...list.map(x => x.seq || 0)) + 1 });
+      document.getElementById('es-cat').innerHTML = COST_CATS.map(c => `<option>${c}</option>`).join('');
+      document.getElementById('es-cat').value = est ? est.category : COST_CATS[0];
+      document.getElementById('es-route').value = est ? est.route || '' : ''; document.getElementById('es-vtype').value = est ? est.vehicleType || '' : '';
+      document.getElementById('es-amount').value = est ? est.amount : ''; document.getElementById('es-note').value = est ? est.note || '' : '';
+      openModal('est-modal');
+    };
+    window.saveEstimate = async function(ev) {
+      ev.preventDefault();
+      if (!guardPermission('edit_project')) return;
+      const raw = appState.projects.find(x => x.id === detailProjectId); if (!raw) return;
+      const g = id => document.getElementById(id).value.trim(), list = (raw.estimates || []).slice(), uid = g('es-uid');
+      const amount = Math.round(Number(g('es-amount')));
+      if (!(amount > 0)) { showToast('Số tiền dự toán phải lớn hơn 0.', 'error'); return; }
+      const f = { category: g('es-cat'), route: g('es-route'), vehicleType: g('es-vtype'), amount, note: g('es-note') };
+      if (uid) { const i = list.findIndex(x => x.uid === uid); if (i >= 0) list[i] = { ...list[i], ...f }; }
+      else list.push({ uid: 'ES' + Date.now() + Math.random().toString(36).slice(2, 5), seq: Math.max(0, ...list.map(x => x.seq || 0)) + 1, ...f });
+      try { await saveRecord('projects', { ...raw, estimates: list }); closeModal('est-modal'); showToast('Đã lưu dự toán chi phí.'); renderProjectDetail(); } catch (err) { reportWriteError(err); }
+    };
+    window.deleteEstimate = function(pid, uid) {
+      if (!guardPermission('edit_project')) return;
+      const raw = appState.projects.find(x => x.id === pid), est = raw && estById(pid, uid); if (!est) return;
+      const used = appState.entries.filter(e => e.projectId === pid && e.estimateId === uid).length;
+      openConfirmDialog('Xóa dự toán', `Xóa mã dự toán ${estCode(pid, est)}?${used ? ` Đã có ${used} khoản chi phí dùng mã này (các khoản đó vẫn giữ nguyên số liệu).` : ''}`, async () => {
+        try { await saveRecord('projects', { ...raw, estimates: (raw.estimates || []).filter(x => x.uid !== uid) }); showToast('Đã xóa dự toán.'); renderProjectDetail(); } catch (err) { reportWriteError(err); }
+      });
+    };
+    window.applyEstimateTotal = async function(pid) {
+      if (!guardPermission('edit_project')) return;
+      const raw = appState.projects.find(x => x.id === pid); if (!raw) return;
+      const total = estimatesOf(pid).reduce((a, x) => a + x.amount, 0);
+      try { await saveRecord('projects', { ...raw, cost: total }); showToast('Đã đặt chi phí dự toán của dự án = tổng các mã.'); renderProjectDetail(); } catch (err) { reportWriteError(err); }
     };
 
     // ---- Điều hướng từ Dashboard ----
@@ -3964,6 +4116,7 @@
       updateBadgesAndDropdowns();
       renderDashboard();
       renderCustomers();
+      if (typeof renderCustomerDetail === 'function') renderCustomerDetail();
       renderProjects();
       renderStaff();
       renderUsersTable();
