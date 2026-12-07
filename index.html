@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>ProTrack CRM — Quản Lý Khách Hàng, Dự Án & Phân Quyền</title>
+  <title>ProTrack CRM · v07.12-b</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -2909,6 +2909,7 @@
       idInput.readOnly = !!c && !isAdminUser();
       idInput.title = c && isAdminUser() ? 'Admin có thể đổi mã khách hàng' : '';
       document.getElementById('cust-rename-wrap').classList.add('hidden');
+      updateCodeHint('cust-id', !!c);
       document.getElementById('cust-name').value = c ? c.name : '';
       document.getElementById('cust-staff-id').value = c ? c.staffId : appState.staff[0].id;
       document.getElementById('cust-contact').value = c ? (c.contact || '') : '';
@@ -3054,6 +3055,7 @@
       idInput.placeholder = 'Tự tạo theo mã khách hàng';
       idInput.readOnly = !!p && !isAdminUser();
       idInput.title = p && isAdminUser() ? 'Admin có thể đổi mã dự án' : '';
+      updateCodeHint('proj-id', !!p);
       document.getElementById('proj-name').value = p ? p.name : '';
       document.getElementById('proj-customer-id').value = p ? p.customerId : appState.customers[0].id;
       if (!p) idInput.value = nextProjectCode(document.getElementById('proj-customer-id').value);
@@ -3749,6 +3751,15 @@
         } catch (err) { reportWriteError(err); }
       });
     };
+
+    // Dòng gợi ý dưới ô Mã: cho biết ai được đổi mã và vì sao ô đang khóa
+    ['cust-id', 'proj-id'].forEach(id => document.getElementById(id).parentElement.insertAdjacentHTML('beforeend', `<div id="${id}-hint" class="mt-1 text-[11px] text-slate-400"></div>`));
+    function updateCodeHint(inputId, editing) {
+      const el = document.getElementById(inputId + '-hint'); if (!el) return;
+      if (!editing) { el.textContent = ''; return; }
+      const role = (appState.currentUser && appState.currentUser.role) || '?';
+      el.innerHTML = isAdminUser() ? 'Admin: có thể đổi mã, dữ liệu liên quan sẽ tự cập nhật.' : `🔒 Chỉ Admin được đổi mã (vai trò của bạn: <b>${escapeHtmlText(role)}</b>).`;
+    }
 
     // Ô tùy chọn trong form khách hàng (chỉ hiện khi Admin sửa khách hàng)
     document.getElementById('cust-id').parentElement.insertAdjacentHTML('beforeend',
