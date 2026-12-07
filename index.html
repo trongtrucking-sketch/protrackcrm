@@ -107,7 +107,7 @@
 <body class="bg-slate-50 text-slate-800 font-sans antialiased selection:bg-indigo-100 selection:text-indigo-700">
 
   <!-- Toast Notification Container -->
-  <div id="toast-container" class="fixed top-4 right-4 z-[70] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+  <div id="toast-container" class="fixed top-4 right-4 z-[110] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
   <!-- ==================== 1. AUTHENTICATION SCREEN (LOGIN / REGISTER / DEMO) ==================== -->
   <div id="auth-screen" class="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 flex items-center justify-center p-4">
@@ -1141,7 +1141,7 @@
   </div>
 
   <!-- ==================== MODAL 6: CUSTOM CONFIRM DIALOG ==================== -->
-  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+  <div id="confirm-modal" class="fixed inset-0 z-[100] hidden items-center justify-center p-4 modal-backdrop">
     <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
       <div class="flex items-start gap-3.5">
         <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
@@ -1178,6 +1178,7 @@
       getDocs,
       deleteDoc,
       collection,
+      writeBatch,
       onSnapshot
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
@@ -2905,7 +2906,9 @@
       idInput.value = c ? c.id : '';
       idInput.placeholder = 'VD: ATAD';
       idInput.dataset.touched = '';
-      idInput.readOnly = !!c;
+      idInput.readOnly = !!c && !isAdminUser();
+      idInput.title = c && isAdminUser() ? 'Admin có thể đổi mã khách hàng' : '';
+      document.getElementById('cust-rename-wrap').classList.add('hidden');
       document.getElementById('cust-name').value = c ? c.name : '';
       document.getElementById('cust-staff-id').value = c ? c.staffId : appState.staff[0].id;
       document.getElementById('cust-contact').value = c ? (c.contact || '') : '';
@@ -2919,10 +2922,11 @@
       event.preventDefault();
       const orig = document.getElementById('cust-edit-original-id').value;
       if (!guardPermission(orig ? 'edit_customer' : 'create_customer')) return;
-      const id = orig || readId('cust-id');
+      const id = orig ? (isAdminUser() ? readId('cust-id') : orig) : readId('cust-id');
+      const renaming = !!orig && id !== orig;
       if (!validId(id)) { showToast('Mã KH chỉ gồm chữ, số, dấu - hoặc _ (tối đa 40 ký tự).', 'error'); return; }
-      if (!orig && !/^[A-Z0-9]{2,10}$/.test(id)) { showToast('Mã khách hàng gồm 2–10 chữ cái/số, không dấu, không khoảng trắng (VD: ATAD).', 'error'); return; }
-      if (!orig && appState.customers.some(c => c.id === id)) { showToast(`Mã khách hàng ${id} đã tồn tại.`, 'error'); return; }
+      if ((!orig || renaming) && !/^[A-Z0-9]{2,10}$/.test(id)) { showToast('Mã khách hàng gồm 2–10 chữ cái/số, không dấu, không khoảng trắng (VD: ATAD).', 'error'); return; }
+      if ((!orig || renaming) && appState.customers.some(c => c.id === id)) { showToast(`Mã khách hàng ${id} đã tồn tại.`, 'error'); return; }
       const obj = {
         id,
         name: document.getElementById('cust-name').value.trim(),
@@ -2932,6 +2936,7 @@
         email: document.getElementById('cust-email').value.trim(),
         note: document.getElementById('cust-note').value.trim()
       };
+      if (renaming) { renameCustomerFlow(orig, id, obj); return; }
       try {
         await saveRecord('customers', obj);
         closeModal('customer-modal');
@@ -3047,7 +3052,8 @@
       const idInput = document.getElementById('proj-id');
       idInput.value = p ? p.id : '';
       idInput.placeholder = 'Tự tạo theo mã khách hàng';
-      idInput.readOnly = !!p;
+      idInput.readOnly = !!p && !isAdminUser();
+      idInput.title = p && isAdminUser() ? 'Admin có thể đổi mã dự án' : '';
       document.getElementById('proj-name').value = p ? p.name : '';
       document.getElementById('proj-customer-id').value = p ? p.customerId : appState.customers[0].id;
       if (!p) idInput.value = nextProjectCode(document.getElementById('proj-customer-id').value);
@@ -3070,9 +3076,10 @@
       event.preventDefault();
       const orig = document.getElementById('proj-edit-original-id').value;
       if (!guardPermission(orig ? 'edit_project' : 'create_project')) return;
-      const id = orig || readId('proj-id');
+      const id = orig ? (isAdminUser() ? readId('proj-id') : orig) : readId('proj-id');
+      const renaming = !!orig && id !== orig;
       if (!validId(id)) { showToast('Mã DA chỉ gồm chữ, số, dấu - hoặc _ (tối đa 40 ký tự).', 'error'); return; }
-      if (!orig && appState.projects.some(p => p.id === id)) { showToast(`Mã dự án ${id} đã tồn tại.`, 'error'); return; }
+      if ((!orig || renaming) && appState.projects.some(p => p.id === id)) { showToast(`Mã dự án ${id} đã tồn tại.`, 'error'); return; }
       const start = document.getElementById('proj-start-date').value;
       const end = document.getElementById('proj-end-date').value;
       if (start && end && end < start) { showToast('Hạn hoàn thành phải sau ngày bắt đầu.', 'error'); return; }
@@ -3096,6 +3103,7 @@
         lesson: document.getElementById('proj-lesson').value.trim()
       };
       if (!obj.mindmapSteps) obj.mindmapSteps = buildDefaultMindmapSteps(0, '');
+      if (renaming) { renameProjectFlow(orig, id, obj); return; }
       try {
         await saveRecord('projects', obj);
         closeModal('project-modal');
@@ -3658,6 +3666,97 @@
       const row = document.getElementById('kpi-staff-count') && document.getElementById('kpi-staff-count').parentElement;
       if (row) { row.classList.add('cursor-pointer', 'hover:underline'); row.title = 'Xem nhân sự'; row.addEventListener('click', e => { e.stopPropagation(); switchTab('staff'); }); }
     })();
+
+    // =========================================================================
+    // 12E. ADMIN ĐỔI MÃ KHÁCH HÀNG / MÃ DỰ ÁN (TỰ CẬP NHẬT DỮ LIỆU LIÊN QUAN)
+    // =========================================================================
+    function isAdminUser() { return window.hasPermission('manage_users'); }
+    const remapCode = (code, oldP, newP) => (code && code.startsWith(oldP)) ? newP + code.slice(oldP.length) : code;
+
+    // ops: [{op:'set', key, obj} | {op:'del', key, id}] — ghi tất cả bản mới trước, xóa bản cũ sau
+    async function applyOps(ops) {
+      ops = [...ops.filter(o => o.op === 'set'), ...ops.filter(o => o.op === 'del')];
+      if (firebaseReady && db && auth.currentUser) {
+        for (let i = 0; i < ops.length; i += 400) {
+          const b = writeBatch(db);
+          ops.slice(i, i + 400).forEach(o => {
+            const ref = pubDoc(COLLECTION_BY_KEY[o.key], o.op === 'set' ? o.obj.id : o.id);
+            if (o.op === 'set') b.set(ref, o.obj); else b.delete(ref);
+          });
+          await b.commit();
+        }
+      } else {
+        ops.forEach(o => {
+          if (o.op === 'set') { const l = appState[o.key], i = l.findIndex(x => x.id === o.obj.id); if (i >= 0) l[i] = o.obj; else l.push(o.obj); }
+          else appState[o.key] = appState[o.key].filter(x => x.id !== o.id);
+        });
+        persistLocalState();
+        refreshAllViews();
+      }
+    }
+
+    // Đổi mã dự án: dự án + sổ thu chi + thông tin chuyến; mã chuyến có tiền tố mã dự án cũ được đổi theo
+    function projectRenameOps(oldId, newId, projObj) {
+      const ops = [{ op: 'set', key: 'projects', obj: { ...projObj, id: newId } }, { op: 'del', key: 'projects', id: oldId }];
+      appState.entries.filter(e => e.projectId === oldId).forEach(e =>
+        ops.push({ op: 'set', key: 'entries', obj: { ...e, projectId: newId, tripCode: remapCode(e.tripCode, oldId, newId) } }));
+      appState.trips.filter(t => t.projectId === oldId).forEach(t => {
+        const code = remapCode(t.tripCode, oldId, newId);
+        ops.push({ op: 'set', key: 'trips', obj: { ...t, projectId: newId, tripCode: code, id: tripDocId(newId, code) } });
+        ops.push({ op: 'del', key: 'trips', id: t.id });
+      });
+      return ops;
+    }
+    function followProjectRename(oldId, newId) {
+      if (appState.selectedMindmapProjectId === oldId) appState.selectedMindmapProjectId = newId;
+      if (typeof ledgerProjectId !== 'undefined' && ledgerProjectId === oldId) ledgerProjectId = newId;
+      if (typeof detailProjectId !== 'undefined' && detailProjectId === oldId) detailProjectId = newId;
+    }
+
+    window.renameProjectFlow = function(oldId, newId, projObj) {
+      if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã dự án.', 'error'); return; }
+      const nE = appState.entries.filter(e => e.projectId === oldId).length, nT = appState.trips.filter(t => t.projectId === oldId).length;
+      openConfirmDialog('Đổi mã dự án', `Đổi mã dự án ${oldId} thành ${newId}? Hệ thống sẽ cập nhật ${nE} khoản thu chi và ${nT} thông tin chuyến, mã chuyến bắt đầu bằng ${oldId} sẽ đổi thành ${newId}…`, async () => {
+        try {
+          await applyOps(projectRenameOps(oldId, newId, projObj));
+          followProjectRename(oldId, newId);
+          closeModal('project-modal');
+          showToast(`Đã đổi mã dự án ${oldId} → ${newId}.`);
+        } catch (err) { reportWriteError(err); }
+      });
+    };
+
+    window.renameCustomerFlow = function(oldId, newId, custObj) {
+      if (!isAdminUser()) { showToast('Chỉ Admin mới được đổi mã khách hàng.', 'error'); return; }
+      const cascade = !!(document.getElementById('cust-rename-projects') || {}).checked;
+      const projs = appState.projects.filter(p => p.customerId === oldId);
+      const plan = projs.map(p => ({ p, newPid: cascade && p.id.startsWith(oldId) ? newId + p.id.slice(oldId.length) : p.id }));
+      const clash = plan.find(x => x.newPid !== x.p.id && appState.projects.some(o => o.id === x.newPid));
+      if (clash) { showToast(`Không đổi được: mã dự án ${clash.newPid} đã tồn tại.`, 'error'); return; }
+      const renamed = plan.filter(x => x.newPid !== x.p.id).length;
+      openConfirmDialog('Đổi mã khách hàng', `Đổi mã khách hàng ${oldId} thành ${newId}? ${projs.length} dự án sẽ chuyển sang mã khách hàng mới${cascade ? `, trong đó ${renamed} dự án đổi mã theo tiền tố ${newId}` : ' (mã dự án giữ nguyên)'}.`, async () => {
+        try {
+          const ops = [{ op: 'set', key: 'customers', obj: { ...custObj, id: newId } }, { op: 'del', key: 'customers', id: oldId }];
+          plan.forEach(({ p, newPid }) => {
+            const upd = { ...p, customerId: newId };
+            if (newPid !== p.id) { ops.push(...projectRenameOps(p.id, newPid, upd)); }
+            else ops.push({ op: 'set', key: 'projects', obj: upd });
+          });
+          await applyOps(ops);
+          plan.forEach(({ p, newPid }) => { if (newPid !== p.id) followProjectRename(p.id, newPid); });
+          closeModal('customer-modal');
+          showToast(`Đã đổi mã khách hàng ${oldId} → ${newId}.`);
+        } catch (err) { reportWriteError(err); }
+      });
+    };
+
+    // Ô tùy chọn trong form khách hàng (chỉ hiện khi Admin sửa khách hàng)
+    document.getElementById('cust-id').parentElement.insertAdjacentHTML('beforeend',
+      `<label id="cust-rename-wrap" class="hidden mt-2 flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" id="cust-rename-projects" checked class="mt-0.5" /><span>Đổi luôn tiền tố mã dự án và mã chuyến theo mã khách hàng mới (VD: ATAD01 → NEWC01)</span></label>`);
+    document.getElementById('cust-id').addEventListener('input', () => {
+      const orig = document.getElementById('cust-edit-original-id').value;
+      document.getElementById('cust-rename-wrap').classList.toggle('hidden', !(orig && isAdminUser() && document.getElementById('cust-id').value.trim().toUpperCase() !== orig));
+    });
 
     function refreshAllViews() {
       applyUIPermissions();
