@@ -1661,6 +1661,7 @@
     const initialData = loadLocalStateFallback();
     let appState = {
       entries: [],
+      trips: [],
       currentUser: null, // { id, email, name, role, locked }
       staff: initialData.staff,
       customers: initialData.customers,
@@ -1757,6 +1758,13 @@
       unsubscribers.push(
         onSnapshot(pubCol('crm_projects'), (snap) => {
           appState.projects = snap.docs.map(d => d.data()).sort((a, b) => a.id.localeCompare(b.id));
+          refreshAllViews();
+        }, handleErr)
+      );
+
+      unsubscribers.push(
+        onSnapshot(pubCol('crm_trips'), (snap) => {
+          appState.trips = snap.docs.map(d => d.data());
           refreshAllViews();
         }, handleErr)
       );
@@ -2665,7 +2673,7 @@
     }
 
     // ---- Lưu / xóa bản ghi (Firestore hoặc bộ nhớ cục bộ) ----
-    const COLLECTION_BY_KEY = { entries: 'crm_entries', customers: 'crm_customers', projects: 'crm_projects', staff: 'crm_staff' };
+    const COLLECTION_BY_KEY = { trips: 'crm_trips', entries: 'crm_entries', customers: 'crm_customers', projects: 'crm_projects', staff: 'crm_staff' };
 
     async function saveRecord(key, obj) {
       if (firebaseReady && db && auth.currentUser) {
@@ -2894,7 +2902,9 @@
       if (editing && !c) return;
       document.getElementById('customer-modal-title').textContent = c ? 'Chỉnh Sửa Khách Hàng' : 'Thêm Khách Hàng Mới';
       document.getElementById('cust-edit-original-id').value = c ? c.id : '';
-      idInput.value = c ? c.id : generateNextId('KH', appState.customers);
+      idInput.value = c ? c.id : '';
+      idInput.placeholder = 'VD: ATAD';
+      idInput.dataset.touched = '';
       idInput.readOnly = !!c;
       document.getElementById('cust-name').value = c ? c.name : '';
       document.getElementById('cust-staff-id').value = c ? c.staffId : appState.staff[0].id;
@@ -2911,6 +2921,7 @@
       if (!guardPermission(orig ? 'edit_customer' : 'create_customer')) return;
       const id = orig || readId('cust-id');
       if (!validId(id)) { showToast('Mã KH chỉ gồm chữ, số, dấu - hoặc _ (tối đa 40 ký tự).', 'error'); return; }
+      if (!orig && !/^[A-Z0-9]{2,10}$/.test(id)) { showToast('Mã khách hàng gồm 2–10 chữ cái/số, không dấu, không khoảng trắng (VD: ATAD).', 'error'); return; }
       if (!orig && appState.customers.some(c => c.id === id)) { showToast(`Mã khách hàng ${id} đã tồn tại.`, 'error'); return; }
       const obj = {
         id,
@@ -3034,10 +3045,12 @@
       document.getElementById('project-modal-title').textContent = p ? 'Chỉnh Sửa Dự Án' : 'Thêm Dự Án Mới';
       document.getElementById('proj-edit-original-id').value = p ? p.id : '';
       const idInput = document.getElementById('proj-id');
-      idInput.value = p ? p.id : generateNextId('DA', appState.projects);
+      idInput.value = p ? p.id : '';
+      idInput.placeholder = 'Tự tạo theo mã khách hàng';
       idInput.readOnly = !!p;
       document.getElementById('proj-name').value = p ? p.name : '';
       document.getElementById('proj-customer-id').value = p ? p.customerId : appState.customers[0].id;
+      if (!p) idInput.value = nextProjectCode(document.getElementById('proj-customer-id').value);
       document.getElementById('proj-staff-id').value = p ? p.staffId : appState.staff[0].id;
       document.getElementById('proj-status').value = p ? normalizeStatus(p.status) : 'Nhận thông tin dự án';
       document.getElementById('proj-start-date').value = p ? (p.startDate || '') : todayStr();
@@ -3224,12 +3237,14 @@
           <button onclick="closeModal('ledger-modal')" class="text-slate-400 hover:text-white text-2xl leading-none px-1">&times;</button>
         </div>
         <div class="overflow-y-auto p-4 sm:p-5 space-y-4">
-          <div id="ledger-summary" class="grid grid-cols-2 lg:grid-cols-5 gap-3"></div>
+          <div id="ledger-summary" class="grid grid-cols-2 lg:grid-cols-6 gap-3"></div>
           <div id="ledger-trips"></div>
           <div class="flex flex-wrap items-center gap-2">
             <button id="ledger-add-rev" onclick="openEntryModal('revenue')" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"><i class="fa-solid fa-plus mr-1"></i>Doanh thu</button>
             <button id="ledger-add-cost" onclick="openEntryModal('cost')" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"><i class="fa-solid fa-plus mr-1"></i>Chi phí</button>
             <select id="ledger-f-type" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Thu + Chi</option><option value="revenue">Chỉ doanh thu</option><option value="cost">Chỉ chi phí</option></select>
+            <button id="ledger-assign" onclick="openAssignModal()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold" title="Tích chọn chi phí chưa gán rồi bấm để gán vào doanh thu">Gán chi phí đã chọn</button>
+            <select id="ledger-f-asg" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi chi phí</option><option value="no">Chi phí chưa gán</option><option value="yes">Chi phí đã gán</option></select>
             <select id="ledger-f-vat" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi hóa đơn</option><option value="yes">Có hóa đơn VAT</option><option value="no">Không có hóa đơn VAT</option></select>
             <input id="ledger-f-q" oninput="renderLedger()" placeholder="Tìm chuyến, hạng mục, đối tác, lý do..." class="flex-1 min-w-[160px] px-3 py-2 text-xs border border-slate-300 rounded-xl" />
             <button onclick="exportLedgerCSV()" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"><i class="fa-solid fa-download mr-1"></i>CSV</button>
@@ -3252,8 +3267,9 @@
           <div id="en-audit" class="text-[11px] text-slate-400 empty:hidden"></div><input type="hidden" id="en-id" /><label class="block"><span class="text-xs font-semibold text-slate-600">Loại</span><select id="en-type" onchange="onEntryTypeChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"><option value="revenue">Doanh thu</option><option value="cost">Chi phí</option></select></label>
           <div class="grid grid-cols-2 gap-3">
             <label class="block"><span class="text-xs font-semibold text-slate-600">Ngày *</span><input type="date" id="en-date" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
-            <label class="block"><span class="text-xs font-semibold text-slate-600">Chuyến hàng</span><input id="en-trip" list="trip-list" placeholder="VD: CH-01 Hải Phòng → Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /><datalist id="trip-list"></datalist></label>
+            <label class="block"><span class="text-xs font-semibold text-slate-600">Chuyến hàng</span><div class="flex gap-1 mt-1"><input id="en-trip" list="trip-list" placeholder="VD: ATAD0101" class="w-full min-w-0 px-3 py-2 border border-slate-300 rounded-xl" /><button type="button" onclick="fillNextTripCode()" title="Tạo mã chuyến mới theo quy tắc: mã dự án + số thứ tự" class="px-2 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-bold shrink-0">Mã mới</button><button type="button" onclick="openTripModal(document.getElementById('en-trip').value)" title="Nhập tuyến, biển số xe, loại xe, tài xế của chuyến" class="px-2 rounded-xl bg-amber-50 text-amber-700 text-[11px] font-bold shrink-0">Xe / tuyến</button></div><datalist id="trip-list"></datalist></label>
           </div>
+          <label id="en-rev-wrap" class="block hidden"><span class="text-xs font-semibold text-slate-600">Gán vào doanh thu (chuyến hàng)</span><select id="en-rev" onchange="onEntryRevChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục *</span><select id="en-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span id="en-partner-label" class="text-xs font-semibold text-slate-600">Đối tác</span><input id="en-partner" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Số tiền thanh toán (VNĐ, đã gồm VAT nếu có) *</span><input type="number" id="en-amount" required min="1" step="1" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
@@ -3271,6 +3287,24 @@
       </div>
     </div>`);
 
+    // Đặt mã tự động: khách hàng (ATAD) -> dự án (ATAD01) -> chuyến (ATAD0101)
+    document.getElementById('proj-customer-id').addEventListener('change', e => {
+      if (!document.getElementById('proj-edit-original-id').value) document.getElementById('proj-id').value = nextProjectCode(e.target.value);
+    });
+    (function() {
+      const name = document.getElementById('cust-name'), id = document.getElementById('cust-id');
+      const SKIP = ['TNHH', 'JSC', 'CTY', 'LTD', 'VN', 'CP', 'MTV'];
+      id.addEventListener('input', () => { id.dataset.touched = '1'; });
+      name.addEventListener('input', () => {
+        if (id.readOnly || id.dataset.touched) return;
+        const toks = name.value.trim().split(/\s+/);
+        for (let i = toks.length - 1; i >= 0; i--) {
+          const t = toks[i].replace(/[^A-Za-z0-9]/g, '');
+          if (t === toks[i] && /^[A-Z0-9]{2,10}$/.test(t) && /[A-Z]/.test(t) && !SKIP.includes(t)) { id.value = t; return; }
+        }
+      });
+    })();
+
     window.toggleVatFields = function() {
       const vat = document.getElementById('en-vat').value === 'yes';
       document.getElementById('en-rate-wrap').classList.toggle('hidden', !vat);
@@ -3282,10 +3316,67 @@
       const p = appState.projects.find(x => x.id === pid);
       if (!p) return;
       ledgerProjectId = pid;
-      ['ledger-f-type', 'ledger-f-vat', 'ledger-f-q'].forEach(i => { document.getElementById(i).value = ''; });
+      ['ledger-f-type', 'ledger-f-vat', 'ledger-f-asg', 'ledger-f-q'].forEach(i => { document.getElementById(i).value = ''; });
       openModal('ledger-modal');
       renderLedger();
     };
+
+    // ---- Thông tin chuyến: tuyến, biển số xe, loại xe, tài xế ----
+    function tripDocId(pid, code) { return pid + '~' + String(code).replace(/[^A-Za-z0-9_-]/g, '_'); }
+    function tripInfo(pid, code) { return code ? (appState.trips || []).find(t => t.id === tripDocId(pid, code)) : null; }
+    function tripText(pid, code) { const t = tripInfo(pid, code); return t ? [t.route, t.plate, t.vehicleType, t.driver].filter(Boolean).join(' ') : ''; }
+    function tripCols(code) { const t = tripInfo(ledgerProjectId, code) || {}; return [t.route || '', t.plate || '', t.vehicleType || '', t.driver || '']; }
+    document.body.insertAdjacentHTML('beforeend', `
+    <div id="trip-modal" class="fixed inset-0 z-[70] hidden items-center justify-center p-3 modal-backdrop">
+      <form id="trip-form" onsubmit="saveTrip(event)" class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 text-sm max-h-[94vh] overflow-y-auto">
+        <h3 class="font-bold text-slate-800">Thông tin chuyến hàng</h3>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Mã chuyến</span><input id="tr-code" readonly class="w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl bg-slate-100 font-mono" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến vận chuyển (điểm đi → điểm đến)</span><input id="tr-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block"><span class="text-xs font-semibold text-slate-600">Biển số xe</span><input id="tr-plate" placeholder="VD: 29H-123.45" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+          <label class="block"><span class="text-xs font-semibold text-slate-600">Loại xe</span><input id="tr-vtype" list="veh-types" placeholder="Chọn hoặc nhập" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /><datalist id="veh-types"><option value="Đầu kéo + sơ mi rơ moóc"></option><option value="Xe tải thùng"></option><option value="Xe cẩu"></option><option value="Xe nâng hạ / Modular"></option><option value="Xe siêu trường siêu trọng"></option><option value="Xe bồn"></option><option value="Xe thuê ngoài"></option></datalist></label>
+        </div>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Tài xế</span><input id="tr-driver" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Ghi chú chuyến</span><textarea id="tr-note" rows="2" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl"></textarea></label>
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal('trip-modal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">Hủy</button><button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Lưu</button></div>
+      </form>
+    </div>`);
+
+    window.openTripModal = function(code) {
+      if (!guardPermission('edit_project')) return;
+      code = String(code || '').trim();
+      if (!code) { showToast('Hãy nhập hoặc chọn mã chuyến trước.', 'warning'); return; }
+      const t = tripInfo(ledgerProjectId, code) || {};
+      document.getElementById('tr-code').value = code;
+      document.getElementById('tr-route').value = t.route || ''; document.getElementById('tr-plate').value = t.plate || '';
+      document.getElementById('tr-vtype').value = t.vehicleType || ''; document.getElementById('tr-driver').value = t.driver || '';
+      document.getElementById('tr-note').value = t.note || '';
+      openModal('trip-modal');
+    };
+
+    window.saveTrip = async function(ev) {
+      ev.preventDefault();
+      if (!guardPermission('edit_project')) return;
+      const g = id => document.getElementById(id).value.trim(), code = g('tr-code');
+      const obj = { id: tripDocId(ledgerProjectId, code), projectId: ledgerProjectId, tripCode: code, route: g('tr-route'), plate: g('tr-plate').toUpperCase(),
+        vehicleType: g('tr-vtype'), driver: g('tr-driver'), note: g('tr-note'), updatedBy: appState.currentUser ? appState.currentUser.email : '', updatedAtMs: Date.now() };
+      try { await saveRecord('trips', obj); closeModal('trip-modal'); showToast(`Đã lưu thông tin chuyến ${code}.`); renderLedger(); } catch (err) { reportWriteError(err); }
+    };
+
+    function revMapOf(list) { return Object.fromEntries(list.filter(e => e.type === 'revenue').map(e => [e.id, e])); }
+    function isAssigned(e, rm) { return e.type === 'cost' && !!(e.revenueId && rm[e.revenueId]); }
+    function entryTrip(e, rm) { return isAssigned(e, rm) ? (rm[e.revenueId].tripCode || '') : (e.tripCode || ''); }
+    function nextSeq(prefix, ids) {
+      let max = 0; const re = new RegExp('^' + prefix + '(\\d+)$');
+      ids.forEach(id => { const m = String(id || '').match(re); if (m) max = Math.max(max, parseInt(m[1], 10)); });
+      return String(max + 1).padStart(2, '0');
+    }
+    window.nextProjectCode = cid => cid ? cid + nextSeq(cid, appState.projects.map(p => p.id)) : '';
+    window.fillNextTripCode = function() {
+      const t = document.getElementById('en-trip'); if (t.readOnly) return;
+      t.value = ledgerProjectId + nextSeq(ledgerProjectId, projEntries(ledgerProjectId).map(e => e.tripCode));
+    };
+    function revOptionLabel(e) { return `${e.tripCode || '(không chuyến)'} · ${e.category} · ${fmtDateVN(e.date)} · ${formatShortCurrency(e.amount)}`; }
 
     window.renderLedger = function() {
       if (!ledgerProjectId || document.getElementById('ledger-modal').classList.contains('hidden')) return;
@@ -3293,48 +3384,103 @@
       if (!p) { closeModal('ledger-modal'); return; }
       const canW = window.hasPermission('edit_project'), canDel = window.hasPermission('delete_project');
       document.getElementById('ledger-title').textContent = `${p.id} · ${p.name}`;
-      document.getElementById('ledger-add-rev').classList.toggle('hidden', !canW);
-      document.getElementById('ledger-add-cost').classList.toggle('hidden', !canW);
-      const all = projEntries(p.id);
+      ['ledger-add-rev', 'ledger-add-cost', 'ledger-assign'].forEach(i => document.getElementById(i).classList.toggle('hidden', !canW));
+      const all = projEntries(p.id), rm = revMapOf(all);
       const rev = sumEntries(all, 'revenue'), cost = sumEntries(all, 'cost'), pf = rev - cost;
       const noInv = all.filter(e => e.type === 'cost' && !e.hasVat).reduce((s, e) => s + e.amount, 0);
       const unpl = all.filter(e => e.type === 'cost' && e.unplanned).reduce((s, e) => s + e.amount, 0);
+      const unasg = all.filter(e => e.type === 'cost' && !isAssigned(e, rm));
+      const unasgSum = unasg.reduce((s, e) => s + e.amount, 0);
       const card = (t, v, sub, cls = 'text-slate-900') => `<div class="rounded-xl border border-slate-200 p-3"><div class="text-[10px] uppercase font-semibold text-slate-400">${t}</div><div class="text-base font-bold ${cls}">${v}</div><div class="text-[11px] text-slate-500">${sub}</div></div>`;
       document.getElementById('ledger-summary').innerHTML =
         card('Doanh thu thực tế', formatShortCurrency(rev), `Kế hoạch: ${formatShortCurrency(p.revenue)}`, 'text-emerald-700') +
         card('Chi phí thực tế', formatShortCurrency(cost), `Dự toán: ${formatShortCurrency(p.cost)}`, 'text-rose-700') +
         card('Lợi nhuận', formatShortCurrency(pf), `Biên ${rev > 0 ? (pf / rev * 100).toFixed(1) : '0.0'}%`, profitColor(pf)) +
+        card('Chi phí chưa gán doanh thu', formatShortCurrency(unasgSum), `${unasg.length} khoản`, unasg.length ? 'text-amber-600' : 'text-slate-900') +
         card('Chi phí không có HĐ VAT', formatShortCurrency(noInv), `${cost > 0 ? (noInv / cost * 100).toFixed(1) : '0.0'}% tổng chi phí`, noInv > 0 ? 'text-amber-600' : 'text-slate-900') +
-        card('Chi phí phát sinh ngoài dự toán', formatShortCurrency(unpl), `${all.filter(e => e.unplanned).length} khoản`, unpl > 0 ? 'text-amber-600' : 'text-slate-900');
+        card('Phát sinh ngoài dự toán', formatShortCurrency(unpl), `${all.filter(e => e.unplanned).length} khoản`, unpl > 0 ? 'text-amber-600' : 'text-slate-900');
 
-      // Tổng hợp theo chuyến
+      // Lãi lỗ theo chuyến (chi phí đã gán theo chuyến của doanh thu) + thông tin xe/tuyến/tài xế
       const trips = {};
-      all.forEach(e => { const k = e.tripCode || ''; (trips[k] = trips[k] || { r: 0, c: 0, n: 0 }); trips[k][e.type === 'revenue' ? 'r' : 'c'] += e.amount; trips[k].n++; });
+      all.forEach(e => { const k = entryTrip(e, rm); (trips[k] = trips[k] || { r: 0, c: 0, n: 0 }); trips[k][e.type === 'revenue' ? 'r' : 'c'] += e.amount; trips[k].n++; });
+      (appState.trips || []).filter(t => t.projectId === p.id).forEach(t => { if (!(t.tripCode in trips)) trips[t.tripCode] = { r: 0, c: 0, n: 0 }; });
       const keys = Object.keys(trips).sort();
       document.getElementById('ledger-trips').innerHTML = keys.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-xs text-left">
-        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr><th class="py-2 px-3">Chuyến hàng</th><th class="py-2 px-3 text-right">Doanh thu</th><th class="py-2 px-3 text-right">Chi phí</th><th class="py-2 px-3 text-right">Lợi nhuận</th><th class="py-2 px-3 text-right">Số khoản</th></tr></thead>
-        <tbody class="divide-y divide-slate-100">${keys.map(k => `<tr class="hover:bg-slate-50 cursor-pointer" data-trip="${escapeHtmlText(k)}" onclick="filterLedgerTrip(this.dataset.trip)"><td class="py-2 px-3 font-semibold text-slate-700">${k ? escapeHtmlText(k) : '<span class="text-slate-400">Chi phí chung (không gắn chuyến)</span>'}</td><td class="py-2 px-3 text-right text-emerald-700">${formatShortCurrency(trips[k].r)}</td><td class="py-2 px-3 text-right text-rose-700">${formatShortCurrency(trips[k].c)}</td><td class="py-2 px-3 text-right font-bold ${profitColor(trips[k].r - trips[k].c)}">${formatShortCurrency(trips[k].r - trips[k].c)}</td><td class="py-2 px-3 text-right">${trips[k].n}</td></tr>`).join('')}</tbody></table></div>` : '';
+        <thead class="bg-slate-50 text-slate-500 uppercase text-[10px]"><tr><th class="py-2 px-3">Chuyến hàng</th><th class="py-2 px-3">Tuyến</th><th class="py-2 px-3">Xe</th><th class="py-2 px-3">Tài xế</th><th class="py-2 px-3 text-right">Doanh thu</th><th class="py-2 px-3 text-right">Chi phí</th><th class="py-2 px-3 text-right">Lợi nhuận</th><th class="py-2 px-3 text-right">Số khoản</th><th class="py-2 px-3"></th></tr></thead>
+        <tbody class="divide-y divide-slate-100">${keys.map(k => { const ti = tripInfo(p.id, k) || {}; return `<tr class="hover:bg-slate-50 cursor-pointer" data-trip="${escapeHtmlText(k)}" onclick="filterLedgerTrip(this.dataset.trip)"><td class="py-2 px-3 font-semibold text-slate-700">${k ? escapeHtmlText(k) : '<span class="text-slate-400">Chưa gắn chuyến</span>'}</td><td class="py-2 px-3 text-slate-600 max-w-[200px]">${escapeHtmlText(ti.route || '—')}</td><td class="py-2 px-3 text-slate-600 whitespace-nowrap">${escapeHtmlText([ti.plate, ti.vehicleType].filter(Boolean).join(' · ') || '—')}</td><td class="py-2 px-3 text-slate-600">${escapeHtmlText(ti.driver || '—')}</td><td class="py-2 px-3 text-right text-emerald-700">${formatShortCurrency(trips[k].r)}</td><td class="py-2 px-3 text-right text-rose-700">${formatShortCurrency(trips[k].c)}</td><td class="py-2 px-3 text-right font-bold ${profitColor(trips[k].r - trips[k].c)}">${formatShortCurrency(trips[k].r - trips[k].c)}</td><td class="py-2 px-3 text-right">${trips[k].n}</td><td class="py-2 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${canW && k ? `<button data-trip="${escapeHtmlText(k)}" onclick="openTripModal(this.dataset.trip)" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Xe / tuyến</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '';
 
-      const ft = document.getElementById('ledger-f-type').value, fv = document.getElementById('ledger-f-vat').value, q = document.getElementById('ledger-f-q').value.trim().toLowerCase();
+      const ft = document.getElementById('ledger-f-type').value, fv = document.getElementById('ledger-f-vat').value, fa = document.getElementById('ledger-f-asg').value, q = document.getElementById('ledger-f-q').value.trim().toLowerCase();
       const list = all.filter(e => (!ft || e.type === ft) && (!fv || (fv === 'yes') === !!e.hasVat) &&
-        (!q || [e.tripCode, e.category, e.partner, e.reason, e.note, e.invoiceNo].some(v => String(v || '').toLowerCase().includes(q))))
+        (!fa || (e.type === 'cost' && (fa === 'yes') === isAssigned(e, rm))) &&
+        (!q || [entryTrip(e, rm), tripText(p.id, entryTrip(e, rm)), e.category, e.partner, e.reason, e.note, e.invoiceNo].some(v => String(v || '').toLowerCase().includes(q))))
         .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAtMs || 0) - (a.createdAtMs || 0));
       document.getElementById('ledger-body').innerHTML = list.length ? list.map(e => {
-        const isRev = e.type === 'revenue';
+        const isRev = e.type === 'revenue', asg = isAssigned(e, rm), idq = escapeHtmlText(e.id);
         const link = /^https?:\/\//i.test(e.docLink || '') ? ` <a href="${escapeHtmlText(e.docLink)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600" title="Chứng từ"><i class="fa-solid fa-receipt"></i></a>` : '';
         const vat = e.hasVat
           ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">Có HĐ</span> <span class="text-slate-500">${e.vatRate == null ? 'KCT' : e.vatRate + '%'} · ${escapeHtmlText(e.invoiceNo || '')}</span>${e.vatRate != null ? `<div class="text-[10px] text-slate-400">VAT ${formatShortCurrency(entryVat(e))}</div>` : ''}`
           : `<span class="px-1.5 py-0.5 rounded ${isRev ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'} font-semibold">Không HĐ</span>`;
-        return `<tr class="hover:bg-slate-50/80 align-top ${canW ? 'cursor-pointer' : ''}" ${canW ? `onclick="openEntryModal('${e.type}','${escapeHtmlText(e.id)}')" title="Bấm để sửa dòng này"` : ''}>
-          <td class="py-2.5 px-3 whitespace-nowrap">${fmtDateVN(e.date)}</td>
-          <td class="py-2.5 px-3">${escapeHtmlText(e.tripCode || '—')}</td>
+        let sub = '';
+        if (isRev) { const lc = all.filter(c => c.type === 'cost' && c.revenueId === e.id).reduce((s, c) => s + c.amount, 0); sub = `<div class="text-[10px] font-normal text-slate-500">CP gán ${formatShortCurrency(lc)} · LN <span class="${profitColor(e.amount - lc)}">${formatShortCurrency(e.amount - lc)}</span></div>`; }
+        const tcode = entryTrip(e, rm), ti = tcode ? tripInfo(p.id, tcode) : null;
+        const tripCell = `<span ${ti ? `title="${escapeHtmlText([ti.route, ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}"` : ''}>${escapeHtmlText(tcode || '—')}</span>` + (isRev ? '' : asg ? ` <span class="text-slate-400" title="Đã gán vào: ${escapeHtmlText(revOptionLabel(rm[e.revenueId]))}">↳</span>` : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gán</span>');
+        return `<tr class="hover:bg-slate-50/80 align-top ${canW ? 'cursor-pointer' : ''}" ${canW ? `onclick="openEntryModal('${e.type}','${idq}')" title="Bấm để sửa dòng này"` : ''}>
+          <td class="py-2.5 px-3 whitespace-nowrap">${canW && !isRev && !asg ? `<input type="checkbox" class="ledger-sel mr-1" data-id="${idq}" onclick="event.stopPropagation()" title="Chọn để gán doanh thu" />` : ''}${fmtDateVN(e.date)}</td>
+          <td class="py-2.5 px-3">${tripCell}</td>
           <td class="py-2.5 px-3"><span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${isRev ? 'bg-emerald-500' : 'bg-rose-500'}"></span>${escapeHtmlText(e.category)}</td>
           <td class="py-2.5 px-3">${escapeHtmlText(e.partner || '—')}</td>
           <td class="py-2.5 px-3 max-w-[260px]">${e.unplanned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold mr-1">Phát sinh</span>' : ''}${escapeHtmlText(e.reason || '')}${e.note ? `<div class="text-slate-400">${escapeHtmlText(e.note)}</div>` : ''}</td>
-          <td class="py-2.5 px-3 text-right font-bold whitespace-nowrap ${isRev ? 'text-emerald-700' : 'text-rose-700'}">${isRev ? '+' : '−'}${formatCurrency(e.amount)}</td>
+          <td class="py-2.5 px-3 text-right font-bold whitespace-nowrap ${isRev ? 'text-emerald-700' : 'text-rose-700'}">${isRev ? '+' : '−'}${formatCurrency(e.amount)}${sub}</td>
           <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${vat}${link}</td>
-          <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${canW ? `<button onclick="openEntryModal('${e.type}','${escapeHtmlText(e.id)}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Sửa</button>` : ''}${canDel ? ` <button onclick="deleteEntry('${escapeHtmlText(e.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold"><i class="fa-solid fa-trash mr-1"></i>Xóa</button>` : ''}</td></tr>`;
+          <td class="py-2.5 px-3 whitespace-nowrap" onclick="event.stopPropagation()">${canW && !isRev && !asg ? `<button onclick="openAssignModal(['${idq}'])" class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold">Gán</button> ` : ''}${canW ? `<button onclick="openEntryModal('${e.type}','${idq}')" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-bold"><i class="fa-solid fa-pen mr-1"></i>Sửa</button>` : ''}${canDel ? ` <button onclick="deleteEntry('${idq}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold"><i class="fa-solid fa-trash mr-1"></i>Xóa</button>` : ''}</td></tr>`;
       }).join('') : `<tr><td colspan="8" class="py-8 text-center text-slate-400">${all.length ? 'Không có khoản nào phù hợp bộ lọc.' : 'Chưa có khoản thu chi nào. Bấm "+ Doanh thu" hoặc "+ Chi phí" để nhập.'}</td></tr>`;
+    };
+
+    // ---- Gán chi phí vào doanh thu của chuyến ----
+    let assignIds = [];
+    document.body.insertAdjacentHTML('beforeend', `
+    <div id="assign-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 modal-backdrop">
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 text-sm">
+        <h3 class="font-bold text-slate-800">Gán chi phí vào doanh thu</h3>
+        <div id="as-info" class="text-xs text-slate-500"></div>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Chọn dòng doanh thu (chuyến hàng)</span><select id="as-rev" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
+        <div class="flex justify-end gap-2"><button type="button" onclick="closeModal('assign-modal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">Hủy</button><button type="button" onclick="confirmAssign()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Gán</button></div>
+      </div>
+    </div>`);
+
+    window.openAssignModal = function(ids) {
+      if (!guardPermission('edit_project')) return;
+      if (!ids) ids = [...document.querySelectorAll('#ledger-body .ledger-sel:checked')].map(c => c.dataset.id);
+      const costs = ids.map(id => appState.entries.find(e => e.id === id)).filter(e => e && e.type === 'cost');
+      if (!costs.length) { showToast('Hãy tích chọn các dòng chi phí chưa gán ở cột Ngày.', 'warning'); return; }
+      const revs = projEntries(ledgerProjectId).filter(e => e.type === 'revenue').sort((a, b) => (a.tripCode || '').localeCompare(b.tripCode || ''));
+      if (!revs.length) { showToast('Chưa có dòng doanh thu nào để gán. Hãy nhập doanh thu của chuyến trước.', 'warning'); return; }
+      assignIds = costs.map(c => c.id);
+      document.getElementById('as-info').textContent = `${costs.length} khoản chi phí · tổng ${formatCurrency(costs.reduce((s, c) => s + c.amount, 0))}`;
+      document.getElementById('as-rev').innerHTML = revs.map(r => `<option value="${escapeHtmlText(r.id)}">${escapeHtmlText(revOptionLabel(r))}</option>`).join('');
+      openModal('assign-modal');
+    };
+
+    window.confirmAssign = async function() {
+      const rev = appState.entries.find(e => e.id === document.getElementById('as-rev').value);
+      if (!rev) return;
+      const who = appState.currentUser ? appState.currentUser.email : '', now = Date.now();
+      try {
+        await Promise.all(assignIds.map(id => {
+          const c = appState.entries.find(e => e.id === id);
+          return c ? saveRecord('entries', { ...c, revenueId: rev.id, tripCode: rev.tripCode || '', updatedBy: who, updatedAtMs: now }) : null;
+        }));
+        closeModal('assign-modal');
+        showToast(`Đã gán ${assignIds.length} khoản chi phí vào doanh thu ${rev.tripCode || ''}.`);
+        renderLedger();
+      } catch (err) { reportWriteError(err); }
+    };
+
+    window.onEntryRevChange = function() {
+      const rid = document.getElementById('en-rev').value, t = document.getElementById('en-trip');
+      const r = rid ? appState.entries.find(e => e.id === rid) : null;
+      t.readOnly = !!r; t.classList.toggle('bg-slate-100', !!r);
+      if (r) t.value = r.tripCode || '';
     };
 
     window.filterLedgerTrip = function(k) { document.getElementById('ledger-f-q').value = k; renderLedger(); };
@@ -3346,6 +3492,10 @@
       document.getElementById('entry-head').className = `px-5 py-4 text-white font-bold flex items-center justify-between ${type === 'revenue' ? 'bg-emerald-600' : 'bg-rose-600'}`;
       document.getElementById('entry-title').textContent = `${editing ? 'Sửa' : 'Thêm'} ${type === 'revenue' ? 'doanh thu' : 'chi phí'}`;
       document.getElementById('en-partner-label').textContent = type === 'revenue' ? 'Khách hàng thanh toán' : 'Nhà cung cấp / đối tác';
+      const selfId = document.getElementById('en-id').value;
+      document.getElementById('en-rev-wrap').classList.toggle('hidden', type !== 'cost');
+      document.getElementById('en-rev').innerHTML = '<option value="">— Chưa gán (gán sau) —</option>' + projEntries(ledgerProjectId).filter(e => e.type === 'revenue' && e.id !== selfId).map(r => `<option value="${escapeHtmlText(r.id)}">${escapeHtmlText(revOptionLabel(r))}</option>`).join('');
+      onEntryRevChange();
     };
 
     window.openEntryModal = function(type, editId) {
@@ -3362,6 +3512,7 @@
       if (e) {
         document.getElementById('en-trip').value = e.tripCode || ''; document.getElementById('en-cat').value = e.category;
         document.getElementById('en-partner').value = e.partner || ''; document.getElementById('en-amount').value = e.amount;
+        document.getElementById('en-rev').value = (e.type === 'cost' && e.revenueId && appState.entries.some(x => x.id === e.revenueId)) ? e.revenueId : ''; onEntryRevChange();
         document.getElementById('en-vat').value = e.hasVat ? 'yes' : 'no';
         document.getElementById('en-rate').value = e.vatRate == null ? 'kct' : String(e.vatRate);
         document.getElementById('en-inv').value = e.invoiceNo || ''; document.getElementById('en-unplanned').checked = !!e.unplanned;
@@ -3385,10 +3536,11 @@
       const old = g('en-id') ? appState.entries.find(x => x.id === g('en-id')) : null;
       const rate = g('en-rate');
       const now = Date.now(), who = appState.currentUser ? appState.currentUser.email : '';
+      const revLink = g('en-type') === 'cost' && g('en-rev') ? appState.entries.find(x => x.id === g('en-rev')) : null;
       const obj = {
         ...(old || {}),
         id: old ? old.id : 'E' + now + Math.random().toString(36).slice(2, 6),
-        projectId: ledgerProjectId, type: g('en-type'), date: g('en-date'), tripCode: g('en-trip'), category: g('en-cat'),
+        projectId: ledgerProjectId, type: g('en-type'), date: g('en-date'), tripCode: revLink ? (revLink.tripCode || '') : g('en-trip'), revenueId: revLink ? revLink.id : '', category: g('en-cat'),
         partner: g('en-partner'), amount, hasVat, vatRate: hasVat && rate !== 'kct' ? Number(rate) : null, invoiceNo: hasVat ? g('en-inv') : '',
         unplanned, reason: unplanned ? g('en-reason') : '', note: g('en-note'), docLink: g('en-doc'),
         createdBy: old ? old.createdBy : who, createdAtMs: old ? old.createdAtMs : now, updatedBy: who, updatedAtMs: now
@@ -3412,9 +3564,10 @@
     window.exportLedgerCSV = function() {
       const es = projEntries(ledgerProjectId).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       const q = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-      const head = ['Mã DA', 'Ngày', 'Chuyến hàng', 'Loại', 'Hạng mục', 'Đối tác', 'Số tiền', 'Có HĐ VAT', 'Thuế suất', 'Tiền VAT', 'Số HĐ', 'Phát sinh ngoài dự toán', 'Lý do phát sinh', 'Ghi chú', 'Link chứng từ'];
-      const rows = es.map(e => [e.projectId, e.date, e.tripCode, e.type === 'revenue' ? 'Doanh thu' : 'Chi phí', e.category, e.partner, e.amount,
-        e.hasVat ? 'Có' : 'Không', e.hasVat ? (e.vatRate == null ? 'KCT' : e.vatRate + '%') : '', entryVat(e), e.invoiceNo, e.unplanned ? 'Có' : '', e.reason, e.note, e.docLink].map(q).join(','));
+      const head = ['Mã DA', 'Ngày', 'Chuyến hàng', 'Loại', 'Hạng mục', 'Đối tác', 'Số tiền', 'Có HĐ VAT', 'Thuế suất', 'Tiền VAT', 'Số HĐ', 'Phát sinh ngoài dự toán', 'Lý do phát sinh', 'Ghi chú', 'Link chứng từ', 'Gán doanh thu', 'Tuyến', 'Biển số xe', 'Loại xe', 'Tài xế'];
+      const rm = revMapOf(projEntries(ledgerProjectId));
+      const rows = es.map(e => [e.projectId, e.date, entryTrip(e, rm), e.type === 'revenue' ? 'Doanh thu' : 'Chi phí', e.category, e.partner, e.amount,
+        e.hasVat ? 'Có' : 'Không', e.hasVat ? (e.vatRate == null ? 'KCT' : e.vatRate + '%') : '', entryVat(e), e.invoiceNo, e.unplanned ? 'Có' : '', e.reason, e.note, e.docLink, e.type === 'cost' ? (isAssigned(e, rm) ? 'Đã gán' : 'Chưa gán') : '', ...tripCols(entryTrip(e, rm))].map(q).join(','));
       const blob = new Blob(['\uFEFF' + [head.map(q).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob); a.download = `So_thu_chi_${ledgerProjectId}_${todayStr()}.csv`;
