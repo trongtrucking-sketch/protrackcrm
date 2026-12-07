@@ -3259,8 +3259,8 @@
             <button id="ledger-add-cost" onclick="openEntryModal('cost')" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"><i class="fa-solid fa-plus mr-1"></i>Chi phí</button>
             <select id="ledger-f-type" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Thu + Chi</option><option value="revenue">Chỉ doanh thu</option><option value="cost">Chỉ chi phí</option></select>
             <button id="ledger-normalize" onclick="openNormalizeTrips()" class="hidden px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold" title="Đưa mã chuyến cũ về dạng ATAD0101, ATAD0102…">Chuẩn hóa mã chuyến</button>
-            <button id="ledger-assign" onclick="openAssignModal()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold" title="Tích chọn chi phí chưa gán rồi bấm để gán vào doanh thu">Gán chi phí đã chọn</button>
-            <select id="ledger-f-asg" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi chi phí</option><option value="no">Chi phí chưa gán</option><option value="yes">Chi phí đã gán</option></select>
+            <button id="ledger-assign" onclick="openAssignModal()" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold" title="Tích chọn các dòng chi phí chưa gắn chuyến rồi bấm để gán vào một chuyến">Gán chi phí vào chuyến</button>
+            <select id="ledger-f-asg" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi chi phí</option><option value="no">Chi phí chưa gắn chuyến</option><option value="yes">Chi phí đã gắn chuyến</option></select>
             <select id="ledger-f-vat" onchange="renderLedger()" class="px-2.5 py-2 text-xs border border-slate-300 rounded-xl bg-white"><option value="">Mọi hóa đơn</option><option value="yes">Có hóa đơn VAT</option><option value="no">Không có hóa đơn VAT</option></select>
             <input id="ledger-f-q" oninput="renderLedger()" placeholder="Tìm chuyến, hạng mục, đối tác, lý do..." class="flex-1 min-w-[160px] px-3 py-2 text-xs border border-slate-300 rounded-xl" />
             <button onclick="exportLedgerCSV()" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"><i class="fa-solid fa-download mr-1"></i>CSV</button>
@@ -3289,7 +3289,6 @@
             <label class="block"><span class="text-xs font-semibold text-slate-600">Tuyến đường của chuyến (nhập tự do)</span><input id="en-route" placeholder="VD: Cảng Hải Phòng → Nhà máy điện gió Quảng Trị" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white" /></label>
             <button type="button" onclick="openTripModal(document.getElementById('en-trip').value)" class="text-[11px] font-bold text-indigo-700 hover:underline">Biển số xe, loại xe, tài xế của chuyến…</button>
           </div>
-          <label id="en-rev-wrap" class="block hidden"><span class="text-xs font-semibold text-slate-600">Gán vào doanh thu (chuyến hàng)</span><select id="en-rev" onchange="onEntryRevChange()" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Hạng mục *</span><select id="en-cat" required class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
           <label class="block"><span id="en-partner-label" class="text-xs font-semibold text-slate-600">Đối tác</span><input id="en-partner" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
           <label class="block"><span class="text-xs font-semibold text-slate-600">Số tiền thanh toán (VNĐ, đã gồm VAT nếu có) *</span><input type="number" id="en-amount" required min="1" step="1" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl" /></label>
@@ -3384,8 +3383,8 @@
     };
 
     function revMapOf(list) { return Object.fromEntries(list.filter(e => e.type === 'revenue').map(e => [e.id, e])); }
-    function isAssigned(e, rm) { return e.type === 'cost' && !!(e.revenueId && rm[e.revenueId]); }
-    function entryTrip(e, rm) { return isAssigned(e, rm) ? (rm[e.revenueId].tripCode || '') : (e.tripCode || ''); }
+    function entryTrip(e, rm) { return (e.type === 'cost' && e.revenueId && rm[e.revenueId]) ? (rm[e.revenueId].tripCode || e.tripCode || '') : (e.tripCode || ''); }
+    function isAssigned(e, rm) { return e.type === 'cost' && (!!entryTrip(e, rm) || !!(e.revenueId && rm[e.revenueId])); }
     function nextSeq(prefix, ids) {
       let max = 0; const re = new RegExp('^' + prefix + '(\\d+)$');
       ids.forEach(id => { const m = String(id || '').match(re); if (m) max = Math.max(max, parseInt(m[1], 10)); });
@@ -3439,7 +3438,7 @@
         card('Doanh thu thực tế', formatShortCurrency(rev), `Kế hoạch: ${formatShortCurrency(p.revenue)}`, 'text-emerald-700') +
         card('Chi phí thực tế', formatShortCurrency(cost), `Dự toán: ${formatShortCurrency(p.cost)}`, 'text-rose-700') +
         card('Lợi nhuận', formatShortCurrency(pf), `Biên ${rev > 0 ? (pf / rev * 100).toFixed(1) : '0.0'}%`, profitColor(pf)) +
-        card('Chi phí chưa gán doanh thu', formatShortCurrency(unasgSum), `${unasg.length} khoản`, unasg.length ? 'text-amber-600' : 'text-slate-900') +
+        card('Chi phí chưa gắn chuyến', formatShortCurrency(unasgSum), `${unasg.length} khoản`, unasg.length ? 'text-amber-600' : 'text-slate-900') +
         card('Chi phí không có HĐ VAT', formatShortCurrency(noInv), `${cost > 0 ? (noInv / cost * 100).toFixed(1) : '0.0'}% tổng chi phí`, noInv > 0 ? 'text-amber-600' : 'text-slate-900') +
         card('Phát sinh ngoài dự toán', formatShortCurrency(unpl), `${all.filter(e => e.unplanned).length} khoản`, unpl > 0 ? 'text-amber-600' : 'text-slate-900');
 
@@ -3464,9 +3463,9 @@
           ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">Có HĐ</span> <span class="text-slate-500">${e.vatRate == null ? 'KCT' : e.vatRate + '%'} · ${escapeHtmlText(e.invoiceNo || '')}</span>${e.vatRate != null ? `<div class="text-[10px] text-slate-400">VAT ${formatShortCurrency(entryVat(e))}</div>` : ''}`
           : `<span class="px-1.5 py-0.5 rounded ${isRev ? 'bg-slate-100 text-slate-500' : 'bg-rose-100 text-rose-700'} font-semibold">Không HĐ</span>`;
         let sub = '';
-        if (isRev) { const lc = all.filter(c => c.type === 'cost' && c.revenueId === e.id).reduce((s, c) => s + c.amount, 0); sub = `<div class="text-[10px] font-normal text-slate-500">CP gán ${formatShortCurrency(lc)} · LN <span class="${profitColor(e.amount - lc)}">${formatShortCurrency(e.amount - lc)}</span></div>`; }
+        if (isRev && e.tripCode) { const tcs = all.filter(c => c.type === 'cost' && entryTrip(c, rm) === e.tripCode).reduce((a, c) => a + c.amount, 0), trv = all.filter(r => r.type === 'revenue' && r.tripCode === e.tripCode).reduce((a, r) => a + r.amount, 0); sub = `<div class="text-[10px] font-normal text-slate-500">Chuyến: CP ${formatShortCurrency(tcs)} · LN <span class="${profitColor(trv - tcs)}">${formatShortCurrency(trv - tcs)}</span></div>`; }
         const tcode = entryTrip(e, rm), ti = tcode ? tripInfo(p.id, tcode) : null;
-        const tripCell = `<span class="font-semibold text-slate-700">${escapeHtmlText(tcode || '—')}</span>${ti && ti.route ? `<div class="text-[10px] text-slate-400 max-w-[190px]" title="${escapeHtmlText([ti.route, ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}">${escapeHtmlText(ti.route)}</div>` : ''}` + (isRev ? '' : asg ? ` <span class="text-slate-400" title="Đã gán vào: ${escapeHtmlText(revOptionLabel(rm[e.revenueId]))}">↳</span>` : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gán</span>');
+        const tripCell = `<span class="font-semibold text-slate-700">${escapeHtmlText(tcode || '—')}</span>${ti && ti.route ? `<div class="text-[10px] text-slate-400 max-w-[190px]" title="${escapeHtmlText([ti.route, ti.plate, ti.vehicleType, ti.driver].filter(Boolean).join(' · '))}">${escapeHtmlText(ti.route)}</div>` : ''}` + (isRev ? '' : asg ? '' : ' <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-semibold">Chưa gắn chuyến</span>');
         return `<tr class="hover:bg-slate-50/80 align-top ${canW ? 'cursor-pointer' : ''}" ${canW ? `onclick="openEntryModal('${e.type}','${idq}')" title="Bấm để sửa dòng này"` : ''}>
           <td class="py-2.5 px-3 whitespace-nowrap">${canW && !isRev && !asg ? `<input type="checkbox" class="ledger-sel mr-1" data-id="${idq}" onclick="event.stopPropagation()" title="Chọn để gán doanh thu" />` : ''}${fmtDateVN(e.date)}</td>
           <td class="py-2.5 px-3">${tripCell}</td>
@@ -3484,9 +3483,9 @@
     document.body.insertAdjacentHTML('beforeend', `
     <div id="assign-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-3 modal-backdrop">
       <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-3 text-sm">
-        <h3 class="font-bold text-slate-800">Gán chi phí vào doanh thu</h3>
+        <h3 class="font-bold text-slate-800">Gán chi phí vào chuyến</h3>
         <div id="as-info" class="text-xs text-slate-500"></div>
-        <label class="block"><span class="text-xs font-semibold text-slate-600">Chọn dòng doanh thu (chuyến hàng)</span><select id="as-rev" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
+        <label class="block"><span class="text-xs font-semibold text-slate-600">Chọn mã chuyến</span><select id="as-rev" class="w-full mt-1 px-3 py-2 border border-slate-300 rounded-xl bg-white"></select></label>
         <div class="flex justify-end gap-2"><button type="button" onclick="closeModal('assign-modal')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600">Hủy</button><button type="button" onclick="confirmAssign()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">Gán</button></div>
       </div>
     </div>`);
@@ -3496,39 +3495,27 @@
       if (!ids) ids = [...document.querySelectorAll('#ledger-body .ledger-sel:checked')].map(c => c.dataset.id);
       const costs = ids.map(id => appState.entries.find(e => e.id === id)).filter(e => e && e.type === 'cost');
       if (!costs.length) { showToast('Hãy tích chọn các dòng chi phí chưa gán ở cột Ngày.', 'warning'); return; }
-      const revs = projEntries(ledgerProjectId).filter(e => e.type === 'revenue').sort((a, b) => (a.tripCode || '').localeCompare(b.tripCode || ''));
-      if (!revs.length) { showToast('Chưa có dòng doanh thu nào để gán. Hãy nhập doanh thu của chuyến trước.', 'warning'); return; }
+      const codes = projectTripCodes(ledgerProjectId);
+      if (!codes.length) { showToast('Chưa có chuyến nào. Hãy tạo chuyến khi nhập doanh thu trước.', 'warning'); return; }
       assignIds = costs.map(c => c.id);
       document.getElementById('as-info').textContent = `${costs.length} khoản chi phí · tổng ${formatCurrency(costs.reduce((s, c) => s + c.amount, 0))}`;
-      document.getElementById('as-rev').innerHTML = revs.map(r => `<option value="${escapeHtmlText(r.id)}">${escapeHtmlText(revOptionLabel(r))}</option>`).join('');
+      document.getElementById('as-rev').innerHTML = codes.map(c => { const rv = projEntries(ledgerProjectId).filter(e => e.type === 'revenue' && e.tripCode === c).reduce((a, e) => a + e.amount, 0), r = (tripInfo(ledgerProjectId, c) || {}).route; return `<option value="${escapeHtmlText(c)}">${escapeHtmlText(c)}${r ? ' · ' + escapeHtmlText(r) : ''} · DT ${formatShortCurrency(rv)}</option>`; }).join('');
       openModal('assign-modal');
     };
 
     window.confirmAssign = async function() {
-      const rev = appState.entries.find(e => e.id === document.getElementById('as-rev').value);
-      if (!rev) return;
+      const code = document.getElementById('as-rev').value;
+      if (!code) return;
       const who = appState.currentUser ? appState.currentUser.email : '', now = Date.now();
       try {
         await Promise.all(assignIds.map(id => {
           const c = appState.entries.find(e => e.id === id);
-          return c ? saveRecord('entries', { ...c, revenueId: rev.id, tripCode: rev.tripCode || '', updatedBy: who, updatedAtMs: now }) : null;
+          return c ? saveRecord('entries', { ...c, revenueId: '', tripCode: code, updatedBy: who, updatedAtMs: now }) : null;
         }));
         closeModal('assign-modal');
-        showToast(`Đã gán ${assignIds.length} khoản chi phí vào doanh thu ${rev.tripCode || ''}.`);
+        showToast(`Đã gán ${assignIds.length} khoản chi phí vào chuyến ${code}.`);
         renderLedger();
       } catch (err) { reportWriteError(err); }
-    };
-
-    window.onEntryRevChange = function() {
-      const rid = document.getElementById('en-rev').value, sel = document.getElementById('en-trip-sel');
-      const r = rid ? appState.entries.find(e => e.id === rid) : null;
-      if (r) {
-        const code = r.tripCode || '';
-        if (code && ![...sel.options].some(o => o.value === code)) sel.insertAdjacentHTML('afterbegin', `<option value="${escapeHtmlText(code)}">${escapeHtmlText(code)}</option>`);
-        sel.value = code; document.getElementById('en-trip').value = code;
-      }
-      sel.disabled = !!r;
-      syncRouteField();
     };
 
     window.filterLedgerTrip = function(k) { document.getElementById('ledger-f-q').value = k; renderLedger(); };
@@ -3540,10 +3527,6 @@
       document.getElementById('entry-head').className = `px-5 py-4 text-white font-bold flex items-center justify-between ${type === 'revenue' ? 'bg-emerald-600' : 'bg-rose-600'}`;
       document.getElementById('entry-title').textContent = `${editing ? 'Sửa' : 'Thêm'} ${type === 'revenue' ? 'doanh thu' : 'chi phí'}`;
       document.getElementById('en-partner-label').textContent = type === 'revenue' ? 'Khách hàng thanh toán' : 'Nhà cung cấp / đối tác';
-      const selfId = document.getElementById('en-id').value;
-      document.getElementById('en-rev-wrap').classList.toggle('hidden', type !== 'cost');
-      document.getElementById('en-rev').innerHTML = '<option value="">— Chưa gán (gán sau) —</option>' + projEntries(ledgerProjectId).filter(e => e.type === 'revenue' && e.id !== selfId).map(r => `<option value="${escapeHtmlText(r.id)}">${escapeHtmlText(revOptionLabel(r))}</option>`).join('');
-      onEntryRevChange();
     };
 
     window.openEntryModal = function(type, editId) {
@@ -3555,12 +3538,11 @@
       document.getElementById('en-id').value = e ? e.id : '';
       document.getElementById('en-type').value = type;
       onEntryTypeChange();
-      populateTripSelect(e ? (e.tripCode || '') : '');
+      populateTripSelect(e ? entryTrip(e, revMapOf(projEntries(ledgerProjectId))) : '');
       document.getElementById('en-date').value = e ? e.date : todayStr();
       if (e) {
         document.getElementById('en-cat').value = e.category;
         document.getElementById('en-partner').value = e.partner || ''; document.getElementById('en-amount').value = e.amount;
-        document.getElementById('en-rev').value = (e.type === 'cost' && e.revenueId && appState.entries.some(x => x.id === e.revenueId)) ? e.revenueId : ''; onEntryRevChange();
         document.getElementById('en-vat').value = e.hasVat ? 'yes' : 'no';
         document.getElementById('en-rate').value = e.vatRate == null ? 'kct' : String(e.vatRate);
         document.getElementById('en-inv').value = e.invoiceNo || ''; document.getElementById('en-unplanned').checked = !!e.unplanned;
@@ -3584,8 +3566,7 @@
       const old = g('en-id') ? appState.entries.find(x => x.id === g('en-id')) : null;
       const rate = g('en-rate');
       const now = Date.now(), who = appState.currentUser ? appState.currentUser.email : '';
-      const revLink = g('en-type') === 'cost' && g('en-rev') ? appState.entries.find(x => x.id === g('en-rev')) : null;
-      const tcode = revLink ? '' : g('en-trip');
+      const tcode = g('en-trip');
       if (tcode) {
         const ti = tripInfo(ledgerProjectId, tcode), route = g('en-route');
         if ((ti && (ti.route || '') !== route) || (!ti && route)) {
@@ -3596,7 +3577,7 @@
       const obj = {
         ...(old || {}),
         id: old ? old.id : 'E' + now + Math.random().toString(36).slice(2, 6),
-        projectId: ledgerProjectId, type: g('en-type'), date: g('en-date'), tripCode: revLink ? (revLink.tripCode || '') : g('en-trip'), revenueId: revLink ? revLink.id : '', category: g('en-cat'),
+        projectId: ledgerProjectId, type: g('en-type'), date: g('en-date'), tripCode: g('en-trip'), revenueId: '', category: g('en-cat'),
         partner: g('en-partner'), amount, hasVat, vatRate: hasVat && rate !== 'kct' ? Number(rate) : null, invoiceNo: hasVat ? g('en-inv') : '',
         unplanned, reason: unplanned ? g('en-reason') : '', note: g('en-note'), docLink: g('en-doc'),
         createdBy: old ? old.createdBy : who, createdAtMs: old ? old.createdAtMs : now, updatedBy: who, updatedAtMs: now
@@ -3772,7 +3753,12 @@
       const ent = new Map(), trips = [];
       if (mode === 'line') {
         es.filter(e => e.type === 'revenue').sort(byTime).forEach((r, i) => { const code = newId + pad(i + 1); ent.set(r.id, { code }); trips.push({ code, old: r.tripCode || '' }); });
-        es.filter(e => e.type !== 'revenue').forEach(c => { const r = c.revenueId && ent.get(c.revenueId); ent.set(c.id, r ? { code: r.code } : { code: '', legacyOld: c.tripCode || '' }); });
+        const rbt = {}; es.filter(e => e.type === 'revenue' && e.tripCode).forEach(r => { (rbt[r.tripCode] = rbt[r.tripCode] || []).push(r); });
+        es.filter(e => e.type !== 'revenue').forEach(c => {
+          const one = c.tripCode && rbt[c.tripCode] && rbt[c.tripCode].length === 1 ? ent.get(rbt[c.tripCode][0].id) : null;
+          const r = (c.revenueId && ent.get(c.revenueId)) || one;
+          ent.set(c.id, r ? { code: r.code } : { code: '', legacyOld: c.tripCode || '' });
+        });
       } else {
         const map = tripRenameMap(oldId, newId);
         es.forEach(e => ent.set(e.id, { code: e.tripCode && map.has(e.tripCode) ? map.get(e.tripCode) : e.tripCode }));
@@ -3891,9 +3877,11 @@
       const preview = [];
       if (mode === 'line') {
         const revs = es.filter(e => e.type === 'revenue' && !std(e.tripCode)).sort(byTime);
+        const rbt = {}; es.filter(e => e.type === 'revenue' && e.tripCode).forEach(r => { (rbt[r.tripCode] = rbt[r.tripCode] || []).push(r); });
         revs.forEach(r => { const code = pid + padn(++max); entMap.set(r.id, { code, old: r.tripCode || '' }); addDoc(code, r.tripCode || ''); preview.push([r.tripCode || '(chưa có mã)', code]); });
         es.filter(e => e.type === 'cost' && !std(e.tripCode)).forEach(c => {
-          const r = c.revenueId && entMap.get(c.revenueId);
+          const one = c.tripCode && rbt[c.tripCode] && rbt[c.tripCode].length === 1 ? entMap.get(rbt[c.tripCode][0].id) : null;
+          const r = (c.revenueId && entMap.get(c.revenueId)) || one;
           entMap.set(c.id, r ? { code: r.code, old: c.tripCode || '' } : { code: '', old: c.tripCode || '', legacy: true });
         });
       } else {
